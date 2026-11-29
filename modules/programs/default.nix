@@ -12,6 +12,7 @@
     ./bitwarden.nix
     ./calibre.nix
     ./choose.nix
+    ./auth0-cli.nix
     ./chromium.nix
     ./cura-appimage.nix
     ./darktable.nix
