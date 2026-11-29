@@ -39,10 +39,11 @@ guard serverFd >= 0 else {
 
 var addr = sockaddr_un()
 addr.sun_family = sa_family_t(AF_UNIX)
+let sunPathSize = MemoryLayout.size(ofValue: addr.sun_path)
 withUnsafeMutablePointer(to: &addr.sun_path) { ptr in
     socketPath.withCString { cstr in
         _ = strlcpy(UnsafeMutableRawPointer(ptr).assumingMemoryBound(to: CChar.self),
-                    cstr, MemoryLayout.size(ofValue: addr.sun_path))
+                    cstr, sunPathSize)
     }
 }
 let addrLen = socklen_t(MemoryLayout<sockaddr_un>.size)
