@@ -208,7 +208,7 @@ in
     extraSpecialArgs = {
       inherit inputs;
     };
-    users.${username} = { config, ... }: {
+    users.${username} = { config, lib, ... }: {
       programs.chromium = {
         enable = false;
         package = pkgs.hello; # override Linux-only default so Darwin eval doesn't fail
@@ -251,7 +251,6 @@ in
         ];
 
         file = {
-          ".config/karabiner/karabiner.json".source = ./files/karabiner.json;
           ".config/aerospace/aerospace.toml".source = ./files/aerospace.toml;
           # Bridge the activation-script brew bundle's tap-trust DB path
           # (~/.homebrew/trust.json — the fallback used when XDG_CONFIG_HOME is
@@ -261,6 +260,16 @@ in
           # See issue #2268 for the full kōrero.
           ".homebrew".source = config.lib.file.mkOutOfStoreSymlink "${config.xdg.configHome}/homebrew";
         };
+
+        # Karabiner-Elements 17 refuses to open Settings when the config is a
+        # read-only store symlink (upstream issue #4635). Copy a writable,
+        # user-owned file on each switch instead.
+        activation.karabinerConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+          run mkdir -p "$HOME/.config/karabiner"
+          run chmod 0700 "$HOME/.config/karabiner"
+          run rm -f "$HOME/.config/karabiner/karabiner.json"
+          run install -m 0600 ${./files/karabiner.json} "$HOME/.config/karabiner/karabiner.json"
+        '';
       };
     };
   };
