@@ -187,7 +187,9 @@ html:not(.${ACTIVITY_CLASS}) a:has(svg[aria-label="Notifications"]) div:empty { 
 
   // Fail open: if the counts cannot be read, the dot shows as Instagram
   // draws it, so a real notification is not hidden.
-  let badgeCheckedAt = 0;
+  // The page check at DOMContentLoaded is the first check. A start value of
+  // 0 lets watchDot start a second, parallel check before it.
+  let badgeCheckedAt = Date.now();
   async function checkBadge(server) {
     badgeCheckedAt = Date.now();
     let counts = null;
@@ -201,15 +203,24 @@ html:not(.${ACTIVITY_CLASS}) a:has(svg[aria-label="Notifications"]) div:empty { 
 
   // The dot can arrive live, without a page load. Check again when it
   // appears, at most every 30 s.
+  const DOT = 'a:has(svg[aria-label="Notifications"]) div:empty';
   let dotShown = false;
   let dotLookAt = 0;
   function watchDot() {
     if (Date.now() - dotLookAt < 1000) return;
     dotLookAt = Date.now();
-    const dot = !!document.querySelector('a:has(svg[aria-label="Notifications"]) div:empty');
+    const dot = !!document.querySelector(DOT);
     if (dot && !dotShown && Date.now() - badgeCheckedAt > 30000) checkBadge(true);
     dotShown = dot;
   }
+  // A Meta notice keeps the dot element on the page. A new like then does
+  // not add the element, so watchDot does not see it. Check the server on a
+  // timer while the element is there.
+  const DOT_RECHECK = 3 * 60 * 1000;
+  setInterval(() => {
+    if (document.hidden || Date.now() - badgeCheckedAt < DOT_RECHECK) return;
+    if (document.querySelector(DOT)) checkBadge(true);
+  }, 60 * 1000);
 
   const CSS = `
 #${TRAY_ID} { position: relative; margin: 0 0 24px; }
@@ -238,10 +249,11 @@ html:not(.${ACTIVITY_CLASS}) a:has(svg[aria-label="Notifications"]) div:empty { 
 #${TRAY_ID} button.gm-next { right: 8px; }
 #${TRAY_ID} .gm-error { font-size: 12px; opacity: 0.7; padding: 8px 4px; }
 #${MORE_ID} { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px 0 48px;
-  color: var(--system-theme-grey1); font-size: 13px; }
+  background: var(--system-theme-bg0); color: var(--system-theme-fg); font-size: 13px; }
 #${MORE_ID} .humane-more-button { border: 0; border-radius: 8px; padding: 9px 20px; cursor: pointer;
   font-size: 14px; font-weight: 600; background: var(--system-theme-bg2); color: var(--system-theme-fg); }
-#${MORE_ID} .humane-more-button:hover { background: var(--system-theme-bg3); }
+/* fg on bg3 is below 4.5 on some palettes, so hover goes one step toward bg0. */
+#${MORE_ID} .humane-more-button:hover { background: var(--system-theme-bg1); }
 /* Relay shows its spinner while the page request is held. The More button
    exists only then, so hide a spinner block next to it. */
 div:has(+ #${MORE_ID}):has([role="progressbar"]),
@@ -439,7 +451,12 @@ div:has(+ #${MORE_ID}):has([role="progressbar"]),
     }
     const header = findHeader();
     const column = header && header.parentElement;
-    if (!column) return;
+    // With no place for the button, a held request stops the feed for good.
+    // Send it, so the feed pages as Instagram does.
+    if (!column) {
+      loadMore();
+      return;
+    }
     addStyle();
     if (!box) {
       box = el('div', { id: MORE_ID });
@@ -513,8 +530,12 @@ div:has(+ #${MORE_ID}):has([role="progressbar"]),
     if (location.href === lastHref) return;
     lastHref = location.href;
     if (redirectBareRoot()) return;
-    if (!isFollowing()) heldPage = null;
-    if (!isFollowing()) return;
+    if (!isFollowing()) {
+      // Relay runs one page request at a time. A request that never goes
+      // out stops the feed when the reader comes back to it.
+      loadMore();
+      return;
+    }
     // A rebuilt feed drops the tray; ensure() then fetches, not reuses.
     if (!document.getElementById(TRAY_ID)) trayData = null;
     else refresh();
