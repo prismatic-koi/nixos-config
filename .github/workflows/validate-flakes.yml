@@ -19,7 +19,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive
           sudo apt-get update -q -y
           sudo apt-get install -q -y binfmt-support qemu-user-binfmt
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: |-
             accept-flake-config = true
