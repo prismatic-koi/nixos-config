@@ -247,7 +247,7 @@ html:not(.${ACTIVITY_CLASS}) a:has(svg[aria-label="Notifications"]) div:empty { 
   box-shadow: 0 0 4px color-mix(in srgb, var(--system-theme-bg_dim) 60%, transparent); }
 #${TRAY_ID} button.gm-prev { left: 8px; }
 #${TRAY_ID} button.gm-next { right: 8px; }
-#${TRAY_ID} .gm-error { font-size: 12px; opacity: 0.7; padding: 8px 4px; }
+#${TRAY_ID} .gm-error { font-size: 12px; padding: 8px 4px; }
 #${MORE_ID} { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px 0 48px;
   background: var(--system-theme-bg0); color: var(--system-theme-fg); font-size: 13px; }
 #${MORE_ID} .humane-more-button { border: 0; border-radius: 8px; padding: 9px 20px; cursor: pointer;
@@ -530,12 +530,10 @@ div:has(+ #${MORE_ID}):has([role="progressbar"]),
     if (location.href === lastHref) return;
     lastHref = location.href;
     if (redirectBareRoot()) return;
-    if (!isFollowing()) {
-      // Relay runs one page request at a time. A request that never goes
-      // out stops the feed when the reader comes back to it.
-      loadMore();
-      return;
-    }
+    // Do not send the held request here. A post modal or the story viewer
+    // changes the URL, but the feed stays on the page under it. If the feed
+    // goes, renderMore finds no header and sends the request.
+    if (!isFollowing()) return;
     // A rebuilt feed drops the tray; ensure() then fetches, not reuses.
     if (!document.getElementById(TRAY_ID)) trayData = null;
     else refresh();
