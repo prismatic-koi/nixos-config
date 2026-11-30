@@ -234,6 +234,11 @@ in
           name = "instagram.css.js";
           text = builtins.readFile ./greasemonkey/instagram.css.js;
         })
+        # following feed by default, themed stories tray, no story ads
+        (pkgs.writeTextFile {
+          name = "humane-instagram.js";
+          text = builtins.readFile ./greasemonkey/humane-instagram.js;
+        })
         # style for reddit
         (pkgs.writeTextFile {
           name = "reddit.css.js";

@@ -105,6 +105,9 @@
     const t = (n) => rgba(v(n));
     const fg = t('fg');
     const bg0 = t('bg0');
+    // The side nav and the Messages widget use bg_dim, so text colours must
+    // reach MIN on it too. bg0 stays first: it sets the search direction.
+    const bgd = t('bg_dim');
     const bg1 = t('bg1');
     const bg2 = t('bg2');
     const bg3 = t('bg3');
@@ -113,11 +116,11 @@
     const red = t('red');
     const green = t('green');
     const purple = t('purple');
-    const secText = dimText([bg0, bg1, bg2], 70);
-    const terText = dimText([bg0, bg1], 100);
-    const link = hueOn('blue', [bg0, bg1, bg2]);
-    const redText = hueOn('red', [bg0, bg1]);
-    const greenText = hueOn('green', [bg0, bg1]);
+    const secText = dimText([bg0, bgd, bg1, bg2], 70);
+    const terText = dimText([bg0, bgd, bg1], 100);
+    const link = hueOn('blue', [bg0, bgd, bg1, bg2]);
+    const redText = hueOn('red', [bg0, bgd, bg1]);
+    const greenText = hueOn('green', [bg0, bgd, bg1]);
     // Instagram draws white text on its blue buttons, and the same white on
     // media. Keep the white, and give the button fill the lightness of the
     // theme blue that carries white text.
@@ -317,7 +320,7 @@
       'event-date': redText,
       'notification-badge': red,
       positive: greenText,
-      warning: hueOn('yellow', [bg0, bg1]),
+      warning: hueOn('yellow', [bg0, bgd, bg1]),
       'status-alert': red,
       'status-positive': green,
     };
@@ -338,6 +341,10 @@
       hueAngles[h] = oklch(t(h)).H % 360;
     }
     NAMES = new Set([...Object.keys(IG).map((n) => '--ig-' + n), ...Object.keys(FULL).map((n) => '--' + n)]);
+    widgetBody = [
+      ...WIDGET_IG.map((n) => '--ig-' + n + ': ' + trip(bgd) + ' !important;'),
+      ...WIDGET_FULL.map((n) => '--' + n + ': ' + full(bgd) + ' !important;'),
+    ].join('\n');
     return lines.join('\n');
   }
 
@@ -391,6 +398,14 @@
   const doneSheets = new WeakSet();
   let tokenStyle = null;
   let body = '';
+  // The Messages widget (the pill at the bottom right and its chat panel)
+  // sets Instagram dark tokens in an inline style on its container. The
+  // token rule is !important, so it wins over that style. In the widget the
+  // surfaces use bg_dim, the same colour as the side nav.
+  const WIDGET = 'div[style*="--chat-composer-background-color"]';
+  const WIDGET_IG = ['primary-background', 'elevated-background', 'background-elevated', 'banner-background'];
+  const WIDGET_FULL = ['surface-background', 'card-background', 'web-wash', 'background-primary', 'background-elevated'];
+  let widgetBody = '';
   let pending = false;
   function readRules(rules) {
     for (const r of rules) {
@@ -411,11 +426,12 @@
   }
   function write() {
     pending = false;
-    const sel = [ROOT, ...extra].join(',\n');
+    const sel = [ROOT, ...extra, WIDGET].join(',\n');
     const grads = [...gradients]
       .map(([s, g]) => s + ' {\n  background-image: ' + g + ' !important;\n  color: var(--igt-on-grad) !important;\n}')
       .join('\n');
-    tokenStyle.textContent = sel + ' {\n' + body + '\n}\n' + grads + '\n' + DISABLED;
+    tokenStyle.textContent =
+      sel + ' {\n' + body + '\n}\n' + WIDGET + ' {\n' + widgetBody + '\n}\n' + grads + '\n' + DISABLED;
     probe.remove();
   }
   function readSheet(sheet) {
@@ -480,5 +496,12 @@ GM_addStyle(`
      (design rule 5). */
   svg[aria-label="Meta logo"] path {
     fill: var(--system-theme-fg) !important;
+  }
+
+  /* The side nav expands over the feed on hover. Its inline style paints it
+     with the page background, so it has no edge. Use the darker theme
+     background, as the Messages widget does. */
+  div[style*="background-color"]:has(svg[aria-label="Home"]) {
+    background-color: var(--system-theme-bg_dim) !important;
   }
 `);
