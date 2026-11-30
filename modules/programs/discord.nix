@@ -24,17 +24,6 @@
           ".config/discord"
         ];
       };
-      wayland.windowManager.hyprland.settings =
-        lib.mkIf (config.home-manager.users.${config.nx.username}.wayland.windowManager.hyprland.enable)
-          {
-            window_rule = [
-              # silently open on workspace 2
-              {
-                match.class = "discord";
-                workspace = "2 silent";
-              }
-            ];
-          };
     };
   };
 }
