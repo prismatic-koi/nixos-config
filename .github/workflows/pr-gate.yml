@@ -257,7 +257,7 @@ jobs:
       # this step every TestSandboxExec* test would resolve `bash` to
       # /bin/bash and skip. Install Nix so the run step below can put
       # Nix-store binaries on PATH via `nix shell`.
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
         if: steps.changes.outputs.go == 'true'
         with:
           extra_nix_config: |-
@@ -437,7 +437,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update -q -y
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -q -y bubblewrap
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
         if: steps.changes.outputs.go == 'true'
         with:
           extra_nix_config: |-
@@ -535,7 +535,7 @@ jobs:
           sudo loginctl enable-linger "$USER"
           sudo systemctl start "user@$(id -u).service"
           podman info --format '{{.Host.Security.Rootless}}'
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
         if: steps.changes.outputs.container == 'true'
         with:
           extra_nix_config: |-
@@ -646,7 +646,7 @@ jobs:
               - '**/go.mod'
               - '**/go.sum'
               - '.github/workflows/pr-gate.yml'
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
         if: steps.changes.outputs.prism == 'true'
         with:
           extra_nix_config: |-
@@ -708,7 +708,7 @@ jobs:
               - 'modules/programs/prism/prism/internal/payload/testdata/private-key-cases.json'
               - 'modules/programs/prism/prism/internal/payload/testdata/context-shape-cases.json'
               - 'modules/programs/prism/prism/internal/payload/testdata/credential-files-cases.json'
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
         if: steps.changes.outputs.ext == 'true'
         with:
           extra_nix_config: |-
@@ -809,7 +809,7 @@ jobs:
               - '**/go.mod'
               - '**/go.sum'
               - '.github/workflows/pr-gate.yml'
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
         if: steps.changes.outputs.bm == 'true'
         with:
           extra_nix_config: |-
