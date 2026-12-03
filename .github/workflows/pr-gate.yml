@@ -13,12 +13,14 @@ jobs:
   # job fails (default `needs:` semantics would skip it instead, which
   # the ruleset would interpret as neutral / not-failed).
   #
-  # On non-Go PRs both upstream jobs short-circuit to a success echo,
-  # so this gate still passes cheaply.
+  # On non-Go PRs most upstream jobs short-circuit to a success echo. The
+  # macOS job is skipped by its job-level `if`. The gate accepts that skip
+  # only when the `changes` job succeeded and its output is false.
   gate:
     name: pr-gate
     runs-on: ubuntu-latest
     needs:
+      - changes
       - go-tests
       - nix-build-prism-checked
       - go-tests-battery-monitor
@@ -32,6 +34,8 @@ jobs:
     steps:
       - name: Check upstream job results
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CHANGES_GO: ${{ needs.changes.outputs.go }}
           GO_TESTS_RESULT: ${{ needs.go-tests.result }}
           NIX_BUILD_PRISM_CHECKED_RESULT: ${{ needs.nix-build-prism-checked.result }}
           GO_TESTS_BM_RESULT: ${{ needs.go-tests-battery-monitor.result }}
@@ -42,6 +46,7 @@ jobs:
           GO_TESTS_CONTAINER_LIVE_RESULT: ${{ needs.go-tests-container-live.result }}
           GO_FUZZ_CONTAINERFILE_RESULT: ${{ needs.go-fuzz-containerfile.result }}
         run: |
+          echo "changes: $CHANGES_RESULT (go=$CHANGES_GO)"
           echo "go-tests: $GO_TESTS_RESULT"
           echo "nix-build-prism-checked: $NIX_BUILD_PRISM_CHECKED_RESULT"
           echo "go-tests-battery-monitor: $GO_TESTS_BM_RESULT"
@@ -51,12 +56,20 @@ jobs:
           echo "go-tests-bwrap-live: $GO_TESTS_BWRAP_LIVE_RESULT"
           echo "go-tests-container-live: $GO_TESTS_CONTAINER_LIVE_RESULT"
           echo "go-fuzz-containerfile: $GO_FUZZ_CONTAINERFILE_RESULT"
-          if [ "$GO_TESTS_RESULT" != "success" ] \
+          macos_ok=false
+          if [ "$CHANGES_RESULT" = "success" ]; then
+            if [ "$CHANGES_GO" = "true" ] && [ "$GO_TESTS_MACOS_SANDBOX_EXEC_RESULT" = "success" ]; then
+              macos_ok=true
+            elif [ "$CHANGES_GO" = "false" ] && { [ "$GO_TESTS_MACOS_SANDBOX_EXEC_RESULT" = "success" ] || [ "$GO_TESTS_MACOS_SANDBOX_EXEC_RESULT" = "skipped" ]; }; then
+              macos_ok=true
+            fi
+          fi
+          if [ "$macos_ok" != "true" ] \
+             || [ "$GO_TESTS_RESULT" != "success" ] \
              || [ "$NIX_BUILD_PRISM_CHECKED_RESULT" != "success" ] \
              || [ "$GO_TESTS_BM_RESULT" != "success" ] \
              || [ "$NIX_BUILD_BM_CHECKED_RESULT" != "success" ] \
              || [ "$PI_EXTENSION_TESTS_RESULT" != "success" ] \
-             || [ "$GO_TESTS_MACOS_SANDBOX_EXEC_RESULT" != "success" ] \
              || [ "$GO_TESTS_BWRAP_LIVE_RESULT" != "success" ] \
              || [ "$GO_TESTS_CONTAINER_LIVE_RESULT" != "success" ] \
              || [ "$GO_FUZZ_CONTAINERFILE_RESULT" != "success" ]; then
@@ -64,6 +77,28 @@ jobs:
             exit 1
           fi
           echo "pr-gate ok"
+
+  # Decides whether the macOS job runs. The filter is a separate Linux job
+  # so a PR without Go changes requests no macOS runner. The gate reads the
+  # output and accepts a skipped macOS job only when the output is false.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Detect Go-relevant changes
+        id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            go:
+              - 'modules/programs/prism/prism/**'
+              - 'pkgs/prism.nix'
+              - '**/go.mod'
+              - '**/go.sum'
+              - '.github/workflows/pr-gate.yml'
 
   # Full Go test suite with -race. Runs on PRs that touch Go-relevant
   # paths only. See issue #1494.
@@ -227,22 +262,14 @@ jobs:
   # spawn default.
   go-tests-macos-sandbox-exec:
     name: go-tests-macos-sandbox-exec
+    needs: changes
+    # Job-level if: GitHub skips the job and requests no macOS runner
+    # when no Go path changed. The gate accepts that skip only then.
+    if: needs.changes.outputs.go == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
-      - name: Detect Go-relevant changes
-        id: changes
-        uses: dorny/paths-filter@v4
-        with:
-          filters: |
-            go:
-              - 'modules/programs/prism/prism/**'
-              - 'pkgs/prism.nix'
-              - '**/go.mod'
-              - '**/go.sum'
-              - '.github/workflows/pr-gate.yml'
       - name: Set up Go
-        if: steps.changes.outputs.go == 'true'
         uses: actions/setup-go@v7
         with:
           go-version-file: modules/programs/prism/prism/go.mod
@@ -258,20 +285,17 @@ jobs:
       # /bin/bash and skip. Install Nix so the run step below can put
       # Nix-store binaries on PATH via `nix shell`.
       - uses: cachix/install-nix-action@v32
-        if: steps.changes.outputs.go == 'true'
         with:
           extra_nix_config: |-
             accept-flake-config = true
             access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
           nix_path: nixpkgs=channel:nixos-unstable
       - uses: cachix/cachix-action@v17
-        if: steps.changes.outputs.go == 'true'
         with:
           authToken: ${{ secrets.CACHIX_TOKEN }}
           extraPullNames: nix-community
           name: lucidph3nx-nixos-config
       - name: go test ./internal/integration -run '^TestSandboxExec(GitLabToken|GrafanaConfig|CredentialFile|PIAgentDir|WorktreeEntry|WorktreeReadOnly|ContainerCLI|ContainerSocket|SessionTmp|GitWriteScope|PipeSecret|RunDir|ReviewDiff|SessionWorkDirNode|SessionAboveRoot|DetachedProcess)' -race
-        if: steps.changes.outputs.go == 'true'
         working-directory: modules/programs/prism/prism
         # Run inside `nix shell` so bash, coreutils, and git resolve to
         # /nix/store/... paths on PATH, satisfying requireNixBash,
@@ -302,7 +326,7 @@ jobs:
       # TestSandboxExec* prefix). Modelled on the ubuntu go-tests job's
       # "Summarise skipped tests" step.
       - name: Guard against SKIP-as-PASS and a zero-test run
-        if: always() && steps.changes.outputs.go == 'true'
+        if: always()
         working-directory: modules/programs/prism/prism
         run: |
           if [ ! -f /tmp/go-test-macos-sandbox-exec.log ]; then
@@ -336,13 +360,13 @@ jobs:
       # Two tests of #3396 that need no tmux server run here too: the start
       # lock resolves symlinks, and macOS gives /var as a symlink.
       - name: go test ./internal/session -run '^(TestStopSidecar|TestKillSidecar_|TestSidecarPIDOwner|TestReadPIDArgv|TestParseProcArgs2|TestEnsureSidecarStopped|TestSweepEndedSidecars|TestRemoveOwnSidecarPIDFile|TestStopSandboxProcesses|Test.*_3388$|TestHoldStartLock_SymlinkToCloneTarget_3396$|TestSessionsInDir_LineThatDoesNotParseIsAnError_3396$)' -race
-        if: always() && steps.changes.outputs.go == 'true'
+        if: always()
         working-directory: modules/programs/prism/prism
         run: |
           set -o pipefail
           go test -v ./internal/session/ -run '^(TestStopSidecar|TestKillSidecar_|TestSidecarPIDOwner|TestReadPIDArgv|TestParseProcArgs2|TestEnsureSidecarStopped|TestSweepEndedSidecars|TestRemoveOwnSidecarPIDFile|TestStopSandboxProcesses|Test.*_3388$|TestHoldStartLock_SymlinkToCloneTarget_3396$|TestSessionsInDir_LineThatDoesNotParseIsAnError_3396$)' -race -count=1 2>&1 | tee /tmp/go-test-macos-sidecar-owner.log
       - name: Guard against SKIP-as-PASS and a zero-test run (sidecar owner check)
-        if: always() && steps.changes.outputs.go == 'true'
+        if: always()
         run: |
           if [ ! -f /tmp/go-test-macos-sidecar-owner.log ]; then
             echo "::error::go test log not found - likely the test step did not run" >&2
@@ -373,13 +397,13 @@ jobs:
       # no nested sandbox and no Nix binary, so they run directly on the
       # runner. Each test of the issue ends in _3391.
       - name: go test ./cmd ./internal/sidecar -run '_3391$' -race
-        if: always() && steps.changes.outputs.go == 'true'
+        if: always()
         working-directory: modules/programs/prism/prism
         run: |
           set -o pipefail
           go test -v ./cmd/ ./internal/sidecar/ -run '_3391$' -race -count=1 2>&1 | tee /tmp/go-test-macos-sidecar-exit.log
       - name: Guard against SKIP-as-PASS and a zero-test run (sidecar exit)
-        if: always() && steps.changes.outputs.go == 'true'
+        if: always()
         run: |
           if [ ! -f /tmp/go-test-macos-sidecar-exit.log ]; then
             echo "::error::go test log not found - likely the test step did not run" >&2
@@ -398,9 +422,6 @@ jobs:
             exit 1
           fi
           echo "sidecar exit: ${run_count} _3391 test(s) ran, none skipped"
-      - name: No Go-relevant changes
-        if: steps.changes.outputs.go != 'true'
-        run: echo "no Go-relevant paths touched; skipping go-tests-macos-sandbox-exec"
 
   # Runs the live bwrap sandbox tests for real (#3076). The go-tests job
   # skips most of them: their live probe binds /nix, and the ubuntu runner
