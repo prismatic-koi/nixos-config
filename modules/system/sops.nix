@@ -34,11 +34,13 @@ in
       (lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
         # general sops module options
         sops.age = {
-          keyFile = "/var/lib/sops-nix/key.txt";
-          generateKey = true;
-          # this needs to be the /persist path,
-          # or else it wont be available when needed to create user passwords etc
-          sshKeyPaths = [ "/persist/system/etc/ssh/nix-ed25519" ];
+          # Use the /persist path. sops-nix decrypts in the initrd activation.
+          # At that time, /persist is mounted, but the impermanence bind mount
+          # of /var/lib/sops-nix is not.
+          keyFile = "/persist/system/var/lib/sops-nix/key.txt";
+          # Keep this empty list. If the option is not set, sops-nix adds
+          # the OpenSSH ed25519 host keys, because openssh is enabled.
+          sshKeyPaths = [ ];
         };
         sops.secrets =
           let
@@ -70,7 +72,7 @@ in
 
           sops.age = {
             keyFile = "${homeDir}/.config/sops/age/keys.txt";
-            sshKeyPaths = [ "${homeDir}/.ssh/nix-ed25519" ];
+            sshKeyPaths = [ ];
           };
 
           # TODO: Temporary workaround for https://github.com/Mic92/sops-nix/issues/890
