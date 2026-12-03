@@ -110,8 +110,6 @@ in
             # Personal SSH keys (always included)
             "ssh/prismatic-koi-ed25519" = mkSecret "prismatic-koi-ed25519";
             "ssh/prismatic-koi-ed25519.pub" = mkSecret "prismatic-koi-ed25519.pub";
-            "ssh/prismatic-koi-rsa" = mkSecret "prismatic-koi-rsa";
-            "ssh/prismatic-koi-rsa.pub" = mkSecret "prismatic-koi-rsa.pub";
           };
 
         system.activationScripts.sshKeysFolderPermissions = ''
@@ -135,8 +133,6 @@ in
               # Personal SSH keys (always included)
               "ssh/prismatic-koi-ed25519" = mkSecret "prismatic-koi-ed25519";
               "ssh/prismatic-koi-ed25519.pub" = mkSecret "prismatic-koi-ed25519.pub";
-              "ssh/prismatic-koi-rsa" = mkSecret "prismatic-koi-rsa";
-              "ssh/prismatic-koi-rsa.pub" = mkSecret "prismatic-koi-rsa.pub";
             };
         };
       })
