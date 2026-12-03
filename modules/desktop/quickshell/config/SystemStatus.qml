@@ -8,7 +8,7 @@ import QtQuick
 //
 // Layout (left → right inside a single pill):
 //
-//   [ network ] | [ vpn ] | [ battery ] | [ power profile ] | [ systemd ]
+//   [ network ] | [ vpn ] | [ tailnet ] | [ battery ] | [ power profile ] | [ systemd ]
 //
 // Visibility follows the same show/hide pattern as other bars: hidden by
 // default, toggled via showBar() / hideBar() called from shell.qml on
@@ -35,6 +35,9 @@ PanelWindow {
 
     // -- state: VPN --
     property bool vpnConnected: false
+
+    // -- state: tailnet --
+    property bool tailnetRunning: false
 
     // -- state: battery --
     property string batteryText: ""
@@ -128,6 +131,34 @@ PanelWindow {
         repeat: false
         running: true
         onTriggered: vpnProc.running = true
+    }
+
+    // ── Tailnet polling (every 5 s) ───────────────────────────────────────────
+    Process {
+        id: tailnetProc
+        command: [
+            "sh", "-c",
+            "tailscale status --json --peers=false 2>/dev/null | jq -r '.BackendState' 2>/dev/null || echo unknown"
+        ]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.tailnetRunning = (this.text.trim() === "Running");
+            }
+        }
+    }
+
+    Timer {
+        interval: 5000
+        repeat: true
+        running: true
+        onTriggered: tailnetProc.running = true
+    }
+
+    Timer {
+        interval: 200
+        repeat: false
+        running: true
+        onTriggered: tailnetProc.running = true
     }
 
     // ── Battery polling (every 5 s) ───────────────────────────────────────────
@@ -372,6 +403,20 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.vpnConnected ? "󰌾" : "󰌿"
                     color: root.vpnConnected ? Theme.blue : Theme.orange
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: root.fontSize
+                    verticalAlignment: Text.AlignVCenter
+                }
+
+                Item { width: root.groupSpacing; height: 1 }
+                Divider {}
+                Item { width: root.groupSpacing; height: 1 }
+
+                // ── Tailnet ───────────────────────────────────────────────────
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "󱗼"
+                    color: root.tailnetRunning ? Theme.blue : Theme.orange
                     font.family: "JetBrainsMono Nerd Font"
                     font.pixelSize: root.fontSize
                     verticalAlignment: Text.AlignVCenter
