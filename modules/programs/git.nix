@@ -312,12 +312,6 @@ in
                 Port = 22;
                 IdentityFile = "${homeDir}/.ssh/prismatic-koi-ed25519";
               };
-              "gitlab.com" = {
-                User = "git";
-                HostName = "gitlab.com";
-                Port = 22;
-                IdentityFile = "${homeDir}/.ssh/prismatic-koi-ed25519";
-              };
             };
           };
           programs.git = {
