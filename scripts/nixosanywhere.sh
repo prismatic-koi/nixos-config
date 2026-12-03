@@ -15,8 +15,10 @@ Usage: $(basename "$0") <host> <ssh-target>
 Environment:
   SOPS_AGE_KEY_FILE      The local sops key file.
                          Default: \$HOME/.config/sops/age/keys.txt
-  NIXOSANYWHERE_DRY_RUN  If 1, print the --extra-files tree and stop
+  NIXOSANYWHERE_DRY_RUN  Unset or empty: run the install.
+                         1: print the --extra-files tree and stop
                          before nixos-anywhere runs.
+                         Any other value: exit with an error.
 EOF
 }
 
@@ -26,6 +28,12 @@ if [[ $# -ne 2 || -z $1 || -z $2 ]]; then
 fi
 host=$1
 ssh_target=$2
+
+dry_run=${NIXOSANYWHERE_DRY_RUN:-}
+if [[ -n $dry_run && $dry_run != 1 ]]; then
+  echo "Error: NIXOSANYWHERE_DRY_RUN must be unset, empty, or 1. It is: '$dry_run'" >&2
+  exit 2
+fi
 
 key_file=${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
 hybrid_prefix='AGE-SECRET-KEY-PQ-1'
@@ -73,7 +81,7 @@ if ! recipient=$(age-keygen -y "$sops_dir/key.txt" 2>/dev/null); then
 fi
 echo "Hybrid recipient (abbreviated): ${recipient:0:40}...${recipient: -12}"
 
-if [[ ${NIXOSANYWHERE_DRY_RUN:-} == 1 ]]; then
+if [[ $dry_run == 1 ]]; then
   echo "Dry run. The --extra-files tree is:"
   (cd "$temp" && find . -exec ls -ld {} +)
   exit 0
