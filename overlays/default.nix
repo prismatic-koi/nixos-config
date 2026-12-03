@@ -18,6 +18,11 @@ rec {
     {
       # bleeding edge
       pi-coding-agent = masterPkgs.pi-coding-agent;
+      # tailscale: 1.106.3 adds the hybrid ML-KEM-768 WireGuard handshake
+      # (issue #3534). nixos-unstable has 1.104.7.
+      # REMOVAL CONDITION: nixos-unstable has tailscale 1.106.3 or later.
+      # Then delete this line.
+      tailscale = masterPkgs.tailscale;
       # bitwarden-cli: pinned to nixpkgs-stable as the most-vetted source.
       # NOTE: pinning alone is no longer sufficient to prevent the `bw unlock
       # --raw` bogus-session regression (bitwarden/clients#20703, issue #1894).
