@@ -42,6 +42,9 @@ in
           # the OpenSSH ed25519 host keys, because openssh is enabled.
           sshKeyPaths = [ ];
         };
+        # Keep this empty list. If the option is not set, sops-nix imports
+        # the OpenSSH RSA host keys as GPG keys. No secret uses GPG.
+        sops.gnupg.sshKeyPaths = [ ];
         sops.secrets =
           let
             sopsFile = ./secrets/age.sops.yaml;
@@ -73,20 +76,6 @@ in
           sops.age = {
             keyFile = "${homeDir}/.config/sops/age/keys.txt";
             sshKeyPaths = [ ];
-          };
-
-          # TODO: Temporary workaround for https://github.com/Mic92/sops-nix/issues/890
-          # The LaunchAgent on macOS has an empty PATH when no age plugins are configured,
-          # causing sops-install-secrets to fail finding 'getconf' at /usr/bin/getconf.
-          # This can be removed once https://github.com/Mic92/sops-nix/pull/891 is merged
-          # and we update sops-nix. Check if this is still needed and remove if possible.
-          launchd.agents.sops-nix = {
-            enable = true;
-            config = {
-              EnvironmentVariables = {
-                PATH = lib.mkForce "/usr/bin:/bin:/usr/sbin:/sbin";
-              };
-            };
           };
         };
       })
