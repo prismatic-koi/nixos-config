@@ -252,6 +252,12 @@ def get_all_vault_items(encoding, password_prompt_invocation, use_cache=True):
         return []
 
 
+def choice_label(item):
+    """Text shown in the dmenu list for an item; also used to match the choice."""
+    username = (item.get("login") or {}).get("username") or ""
+    return "{:s} | {:s}".format(item.get("name") or "", username)
+
+
 def filter_items_by_domain(items, domain):
     """Filter cached items by domain/URL matching."""
     if not items:
@@ -266,7 +272,7 @@ def filter_items_by_domain(items, domain):
             continue
         
         # Check URIs
-        uris = item.get("login", {}).get("uris", [])
+        uris = item.get("login", {}).get("uris") or []
         for uri_obj in uris:
             uri = uri_obj.get("uri", "")
             if domain_lower in uri.lower():
@@ -434,20 +440,11 @@ def main(arguments):
     if len(candidates) == 1:
         selection = candidates.pop()
     else:
-        choices = [
-            "{:s} | {:s}".format(c["name"], c["login"]["username"]) for c in candidates
-        ]
+        # bw 2026.11.0 omits null fields, so every optional field uses a default.
+        choices = [choice_label(c) for c in candidates]
         choice = dmenu(choices, arguments.dmenu_invocation, arguments.io_encoding)
-        choice_tokens = choice.split("|")
-        choice_name = choice_tokens[0].strip()
-        choice_username = choice_tokens[1].strip()
         selection = next(
-            (
-                c
-                for (i, c) in enumerate(candidates)
-                if c["name"] == choice_name
-                and c["login"]["username"] == choice_username
-            ),
+            (c for c in candidates if choice_label(c).strip() == choice),
             None,
         )
 
@@ -455,9 +452,10 @@ def main(arguments):
     if not selection:
         return ExitCodes.SUCCESS
 
-    username = selection["login"]["username"]
-    password = selection["login"]["password"]
-    totp = selection["login"]["totp"]
+    login = selection.get("login") or {}
+    username = login.get("username") or ""
+    password = login.get("password") or ""
+    totp = login.get("totp")
 
     if arguments.username_only:
         fake_key_raw(username)
@@ -468,7 +466,7 @@ def main(arguments):
         fake_key_raw(
             get_totp_code(
                 selection["id"],
-                selection["name"],
+                selection.get("name", ""),
                 arguments.io_encoding,
                 arguments.password_prompt_invocation,
             )
@@ -493,7 +491,7 @@ def main(arguments):
         pyperclip.copy(
             get_totp_code(
                 selection["id"],
-                selection["name"],
+                selection.get("name", ""),
                 arguments.io_encoding,
                 arguments.password_prompt_invocation,
             )
