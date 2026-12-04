@@ -210,6 +210,11 @@
       default = false;
       description = "Stub for services.resolved.enable (darwin compatibility)";
     };
+    services.resolved.settings = lib.mkOption {
+      type = lib.types.attrsOf lib.types.anything;
+      default = { };
+      description = "Stub for services.resolved.settings (darwin compatibility)";
+    };
 
     # Stub for darwin compatibility: services.mpd
     # MPD (Music Player Daemon) service configuration
@@ -233,6 +238,10 @@
           enable = lib.mkOption {
             type = lib.types.bool;
             default = false;
+          };
+          settings = lib.mkOption {
+            type = lib.types.attrsOf lib.types.anything;
+            default = { };
           };
           nssmdns4 = lib.mkOption {
             type = lib.types.bool;

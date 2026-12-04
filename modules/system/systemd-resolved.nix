@@ -28,6 +28,8 @@
     }
     (lib.mkIf (config.nx.system.systemdResolved.enable && pkgs.stdenv.hostPlatform.isLinux) {
       services.resolved.enable = true;
+      # avahi-daemon owns mDNS (printer discovery); resolved must not run a second stack.
+      services.resolved.settings.Resolve.MulticastDNS = "no";
       # NetworkManager does not select the systemd-resolved backend on its own
       # even when services.resolved.enable is true, so set it explicitly.
       networking.networkmanager.dns = "systemd-resolved";
