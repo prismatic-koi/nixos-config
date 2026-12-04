@@ -11,12 +11,6 @@
     };
   };
   config = lib.mkIf (config.nx.services.mpd.enable && pkgs.stdenv.hostPlatform.isLinux) {
-    # mpd publishes zeroconf as a user service; avahi must allow it.
-    services.avahi.settings.publish = lib.mkIf config.services.avahi.enable {
-      disable-publishing = false;
-      disable-user-service-publishing = false;
-      publish-addresses = true;
-    };
     home-manager.users.${config.nx.username} = {
       home.packages = with pkgs; [
         mpc # for commandline control
@@ -33,6 +27,7 @@
           state_file         "~/.local/share/mpd/state"
           sticker_file       "~/.local/share/mpd/sticker.sql"
           restore_paused "yes"
+          zeroconf_enabled "no"
           port "6600"
           audio_output {
                   type            "pulse"

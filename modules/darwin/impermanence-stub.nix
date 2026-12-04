@@ -239,10 +239,6 @@
             type = lib.types.bool;
             default = false;
           };
-          settings = lib.mkOption {
-            type = lib.types.attrsOf lib.types.anything;
-            default = { };
-          };
           nssmdns4 = lib.mkOption {
             type = lib.types.bool;
             default = false;
