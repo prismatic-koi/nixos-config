@@ -14,7 +14,8 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-    nixpkgs-stable.url = "github:nixos/nixpkgs/nixos-25.11";
+    # Kept for a future pin. Nothing uses it now.
+    # nixpkgs-stable.url = "github:nixos/nixpkgs/nixos-26.11";
     nixpkgs-master.url = "github:nixos/nixpkgs/master";
     disko = {
       url = "github:nix-community/disko";

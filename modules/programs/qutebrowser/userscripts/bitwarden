@@ -204,14 +204,26 @@ def get_all_vault_items(encoding, password_prompt_invocation, use_cache=True):
     
     # Fetch fresh data from bitwarden using BW_SESSION env (upstream-recommended
     # form, matches bitwarden-prefetch).
-    session_key = get_session_key(password_prompt_invocation)
-    env = os.environ.copy()
-    env["BW_SESSION"] = session_key
-    process = subprocess.run(
-        ["bw", "list", "items"],
-        capture_output=True,
-        env=env,
-    )
+    def run_list_items():
+        session_key = get_session_key(password_prompt_invocation)
+        env = os.environ.copy()
+        env["BW_SESSION"] = session_key
+        return subprocess.run(
+            ["bw", "list", "items"],
+            capture_output=True,
+            env=env,
+        )
+
+    process = run_list_items()
+    if process.returncode == 0 and not process.stdout.strip():
+        # bw 2026.11.0 can exit 0 with empty stdout for a stale session:
+        # drop the stored key, get a fresh one, retry once.
+        remove_session_file()
+        process = run_list_items()
+        if process.returncode == 0 and not process.stdout.strip():
+            raise BwSessionError(
+                "Bitwarden CLI returned no output when fetching all items, even with a fresh session"
+            )
 
     err = process.stderr.decode(encoding).strip()
     if err:
@@ -240,6 +252,12 @@ def get_all_vault_items(encoding, password_prompt_invocation, use_cache=True):
         return []
 
 
+def choice_label(item):
+    """Text shown in the dmenu list for an item; also used to match the choice."""
+    username = (item.get("login") or {}).get("username") or ""
+    return "{:s} | {:s}".format(item.get("name") or "", username)
+
+
 def filter_items_by_domain(items, domain):
     """Filter cached items by domain/URL matching."""
     if not items:
@@ -254,7 +272,7 @@ def filter_items_by_domain(items, domain):
             continue
         
         # Check URIs
-        uris = item.get("login", {}).get("uris", [])
+        uris = item.get("login", {}).get("uris") or []
         for uri_obj in uris:
             uri = uri_obj.get("uri", "")
             if domain_lower in uri.lower():
@@ -287,18 +305,27 @@ def get_session_file_path():
     return os.path.join(runtime_dir, "bw_session_key")
 
 
+def remove_session_file():
+    """Delete the stored session key file, ignoring a missing file."""
+    try:
+        os.remove(get_session_file_path())
+    except FileNotFoundError:
+        pass
+
+
 def get_session_key(password_prompt_invocation):
     """Retrieve the session key from the file or prompt for it if not available."""
     session_file = get_session_file_path()
     try:
         if os.path.exists(session_file):
             with open(session_file, "r", encoding="utf-8") as f:
-                return f.read().strip()
-        else:
-            session = ask_password(password_prompt_invocation)
-            with open(session_file, "w", encoding="utf-8") as f:
-                f.write(session)
-            return session
+                stored = f.read().strip()
+            if stored:
+                return stored
+        session = ask_password(password_prompt_invocation)
+        with open(session_file, "w", encoding="utf-8") as f:
+            f.write(session)
+        return session
     except Exception as e:
         stderr(f"Error managing session key: {e}")
         raise
@@ -413,20 +440,11 @@ def main(arguments):
     if len(candidates) == 1:
         selection = candidates.pop()
     else:
-        choices = [
-            "{:s} | {:s}".format(c["name"], c["login"]["username"]) for c in candidates
-        ]
+        # bw 2026.11.0 omits null fields, so every optional field uses a default.
+        choices = [choice_label(c) for c in candidates]
         choice = dmenu(choices, arguments.dmenu_invocation, arguments.io_encoding)
-        choice_tokens = choice.split("|")
-        choice_name = choice_tokens[0].strip()
-        choice_username = choice_tokens[1].strip()
         selection = next(
-            (
-                c
-                for (i, c) in enumerate(candidates)
-                if c["name"] == choice_name
-                and c["login"]["username"] == choice_username
-            ),
+            (c for c in candidates if choice_label(c).strip() == choice),
             None,
         )
 
@@ -434,9 +452,10 @@ def main(arguments):
     if not selection:
         return ExitCodes.SUCCESS
 
-    username = selection["login"]["username"]
-    password = selection["login"]["password"]
-    totp = selection["login"]["totp"]
+    login = selection.get("login") or {}
+    username = login.get("username") or ""
+    password = login.get("password") or ""
+    totp = login.get("totp")
 
     if arguments.username_only:
         fake_key_raw(username)
@@ -447,7 +466,7 @@ def main(arguments):
         fake_key_raw(
             get_totp_code(
                 selection["id"],
-                selection["name"],
+                selection.get("name", ""),
                 arguments.io_encoding,
                 arguments.password_prompt_invocation,
             )
@@ -472,7 +491,7 @@ def main(arguments):
         pyperclip.copy(
             get_totp_code(
                 selection["id"],
-                selection["name"],
+                selection.get("name", ""),
                 arguments.io_encoding,
                 arguments.password_prompt_invocation,
             )

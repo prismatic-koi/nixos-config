@@ -38,6 +38,15 @@ def get_session_file_path():
     runtime_dir = os.getenv("XDG_RUNTIME_DIR", "/tmp")
     return os.path.join(runtime_dir, "bw_session_key")
 
+def remove_session_file():
+    """Delete the stored session key file, ignoring a missing file."""
+    try:
+        os.remove(get_session_file_path())
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print(f"Error removing session key file: {e}", file=sys.stderr)
+
 def session_unlocks_vault(session_key):
     """Verify that the given session key actually unlocks the vault.
 
@@ -154,14 +163,18 @@ def get_session_key():
     """
     session_file = get_session_file_path()
 
-    # Try to read existing session file
+    # Reuse a stored key only if it still unlocks the vault. A stale key is
+    # deleted so the unlock path below mints a fresh one.
     if os.path.exists(session_file):
         try:
             with open(session_file, "r", encoding="utf-8") as f:
-                return f.read().strip()
+                stored_key = f.read().strip()
+            if stored_key and session_unlocks_vault(stored_key):
+                return stored_key
+            print("Stored Bitwarden session does not unlock the vault; discarding it", file=sys.stderr)
         except Exception as e:
             print(f"Error reading session key: {e}", file=sys.stderr)
-            # Fall through to try unlocking
+        remove_session_file()
 
     # No session file exists, try to unlock with environment variable
     session_key = unlock_bitwarden()
@@ -208,12 +221,8 @@ def prefetch_vault_items():
             # Check if this is a session expiry error
             if "not logged in" in error_msg.lower() or "invalid" in error_msg.lower():
                 # Session has expired - remove the stale session file and try again
-                session_file = get_session_file_path()
-                try:
-                    os.remove(session_file)
-                    print("Removed expired Bitwarden session file", file=sys.stderr)
-                except Exception:
-                    pass
+                remove_session_file()
+                print("Removed expired Bitwarden session file", file=sys.stderr)
 
                 # Try to get a fresh session key
                 session_key = get_session_key()
@@ -228,6 +237,21 @@ def prefetch_vault_items():
                     return False
             else:
                 print(f"Bitwarden CLI error: {error_msg}", file=sys.stderr)
+                return False
+
+        if not process.stdout.strip():
+            # bw 2026.11.0 can exit 0 with empty stdout for a stale session.
+            print("bw list items returned empty output; retrying with a fresh session", file=sys.stderr)
+            remove_session_file()
+            session_key = get_session_key()
+            if not session_key:
+                return False
+            process = run_bw_list_items(session_key)
+            if process.returncode != 0 or not process.stdout.strip():
+                print(
+                    "bw list items returned no output after retry with a fresh session",
+                    file=sys.stderr,
+                )
                 return False
 
         items = json.loads(process.stdout.strip())
