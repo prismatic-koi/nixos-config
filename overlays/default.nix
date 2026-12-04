@@ -10,10 +10,10 @@ rec {
         system = final.stdenv.hostPlatform.system;
         config.allowUnfree = true;
       };
-      stablePkgs = import inputs.nixpkgs-stable {
-        system = final.stdenv.hostPlatform.system;
-        config.allowUnfree = true;
-      };
+      # stablePkgs = import inputs.nixpkgs-stable {
+      #   system = final.stdenv.hostPlatform.system;
+      #   config.allowUnfree = true;
+      # };
     in
     {
       # bleeding edge
@@ -23,19 +23,10 @@ rec {
       # REMOVAL CONDITION: nixos-unstable has tailscale 1.106.3 or later.
       # Then delete this line.
       tailscale = masterPkgs.tailscale;
-      # bitwarden-cli: pinned to nixpkgs-stable as the most-vetted source.
-      # NOTE: pinning alone is no longer sufficient to prevent the `bw unlock
-      # --raw` bogus-session regression (bitwarden/clients#20703, issue #1894).
-      # nixpkgs-stable rolled forward to bitwarden-cli-2025.11.0 which still
-      # carries the bug. The root cause is a server-pushed feature flag
-      # (`unlock-via-sdk`) that triggers the broken code path regardless of
-      # client version. The durable fix is the `unlock-via-sdk = false` patch
-      # in modules/programs/bitwarden.nix (home.activation hook) and the
-      # defensive patch in modules/programs/qutebrowser/userscripts/bitwarden-prefetch.
-      # The pin is kept for institutional memory and because nixpkgs-stable
-      # remains our most-vetted package source.
-      # See: https://github.com/prismatic-koi/nixos-config/issues/1894
-      bitwarden-cli = stablePkgs.bitwarden-cli;
+      # bitwarden-cli comes from nixos-unstable. The #1894 protection is the
+      # activation hook in modules/programs/bitwarden.nix. To re-pin, uncomment
+      # the nixpkgs-stable input in flake.nix and the stablePkgs binding above,
+      # then add: bitwarden-cli = stablePkgs.bitwarden-cli;
 
       # packages not yet in nixpkgs; use local definitions
       # playwright-cli is cross-platform: on Linux it uses pkgs.chromium

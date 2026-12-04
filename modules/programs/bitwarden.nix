@@ -1,8 +1,8 @@
 # Workaround for bitwarden/clients#20703 / issue #1894:
 # The `unlock-via-sdk` feature flag is server-pushed and triggers a broken code
 # path in bitwarden-cli that causes `bw unlock --raw` to return a bogus session.
-# Pinning to nixpkgs-stable (overlays/default.nix) is insufficient because the
-# bug surfaces regardless of client version when the server sends the flag.
+# Pinning the client version is insufficient because the bug surfaces
+# when the server sends the flag.
 # This module patches data.json after every activation to keep the flag false.
 # See also: modules/programs/qutebrowser/userscripts/bitwarden-prefetch
 {
