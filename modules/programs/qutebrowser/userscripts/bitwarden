@@ -204,14 +204,26 @@ def get_all_vault_items(encoding, password_prompt_invocation, use_cache=True):
     
     # Fetch fresh data from bitwarden using BW_SESSION env (upstream-recommended
     # form, matches bitwarden-prefetch).
-    session_key = get_session_key(password_prompt_invocation)
-    env = os.environ.copy()
-    env["BW_SESSION"] = session_key
-    process = subprocess.run(
-        ["bw", "list", "items"],
-        capture_output=True,
-        env=env,
-    )
+    def run_list_items():
+        session_key = get_session_key(password_prompt_invocation)
+        env = os.environ.copy()
+        env["BW_SESSION"] = session_key
+        return subprocess.run(
+            ["bw", "list", "items"],
+            capture_output=True,
+            env=env,
+        )
+
+    process = run_list_items()
+    if process.returncode == 0 and not process.stdout.strip():
+        # bw 2026.11.0 can exit 0 with empty stdout for a stale session:
+        # drop the stored key, get a fresh one, retry once.
+        remove_session_file()
+        process = run_list_items()
+        if process.returncode == 0 and not process.stdout.strip():
+            raise BwSessionError(
+                "Bitwarden CLI returned no output when fetching all items, even with a fresh session"
+            )
 
     err = process.stderr.decode(encoding).strip()
     if err:
@@ -287,18 +299,27 @@ def get_session_file_path():
     return os.path.join(runtime_dir, "bw_session_key")
 
 
+def remove_session_file():
+    """Delete the stored session key file, ignoring a missing file."""
+    try:
+        os.remove(get_session_file_path())
+    except FileNotFoundError:
+        pass
+
+
 def get_session_key(password_prompt_invocation):
     """Retrieve the session key from the file or prompt for it if not available."""
     session_file = get_session_file_path()
     try:
         if os.path.exists(session_file):
             with open(session_file, "r", encoding="utf-8") as f:
-                return f.read().strip()
-        else:
-            session = ask_password(password_prompt_invocation)
-            with open(session_file, "w", encoding="utf-8") as f:
-                f.write(session)
-            return session
+                stored = f.read().strip()
+            if stored:
+                return stored
+        session = ask_password(password_prompt_invocation)
+        with open(session_file, "w", encoding="utf-8") as f:
+            f.write(session)
+        return session
     except Exception as e:
         stderr(f"Error managing session key: {e}")
         raise
