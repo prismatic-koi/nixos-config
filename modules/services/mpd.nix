@@ -11,6 +11,12 @@
     };
   };
   config = lib.mkIf (config.nx.services.mpd.enable && pkgs.stdenv.hostPlatform.isLinux) {
+    # mpd publishes zeroconf as a user service; avahi must allow it.
+    services.avahi.settings.publish = lib.mkIf config.services.avahi.enable {
+      disable-publishing = false;
+      disable-user-service-publishing = false;
+      publish-addresses = true;
+    };
     home-manager.users.${config.nx.username} = {
       home.packages = with pkgs; [
         mpc # for commandline control
