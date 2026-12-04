@@ -25,13 +25,26 @@
       isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
       homeDir = config.home-manager.users.${config.nx.username}.home.homeDirectory;
 
+      qutebrowserPackage = config.home-manager.users.${config.nx.username}.programs.qutebrowser.package;
+
+      # dictcli.py has a plain python3 shebang without PyQt. The entry point
+      # .qutebrowser-wrapped has qutebrowser's python env as its shebang, and
+      # its line 3 puts every dependency on sys.path. Reuse both, then run
+      # dictcli.py in the same process.
       qutebrowser-setup = pkgs.writeShellScript "qutebrowser-setup" (
-        builtins.concatStringsSep "\n" (
+        ''
+          set -eu
+          entry=${qutebrowserPackage}/bin/.qutebrowser-wrapped
+          dictcli=${qutebrowserPackage}/share/qutebrowser/scripts/dictcli.py
+          { read -r shebang; read -r _; read -r prelude; } < "$entry"
+          python="''${shebang#\#!}"
+          dictcli() {
+            "$python" -c "$prelude import runpy;sys.argv[0]='$dictcli';runpy.run_path('$dictcli',run_name='__main__')" "$@"
+          }
+        ''
+        + builtins.concatStringsSep "\n" (
           builtins.map (
-            n:
-            "${
-              config.home-manager.users.${config.nx.username}.programs.qutebrowser.package
-            }/share/qutebrowser/scripts/dictcli.py install ${n}"
+            n: "dictcli install ${n}"
           ) config.home-manager.users.${config.nx.username}.programs.qutebrowser.settings.spellcheck.languages
         )
       );
@@ -435,6 +448,8 @@
               Description = "Fetch qutebrowser dicts for my languages";
               After = [ "network-online.target" ];
               Wants = [ "network-online.target" ];
+              StartLimitIntervalSec = 600;
+              StartLimitBurst = 3;
             };
             Service = {
               Type = "oneshot";
