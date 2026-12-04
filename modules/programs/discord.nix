@@ -15,6 +15,7 @@
       programs.discord = {
         enable = true;
         package = pkgs.discord;
+        settings.MINIMIZE_TO_TRAY = false;
       };
       # Discord replaces the settings.json symlink with a regular file at runtime.
       home.file."${hm.config.xdg.configHome}/${hm.config.programs.discord.configName}/settings.json".force =
