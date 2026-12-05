@@ -60,7 +60,7 @@ in
                 IdentityFile = "${homeDir}/.ssh/prismatic-koi-ed25519";
               };
               "node3" = {
-                HostName = "100.64.0.15";
+                HostName = "100.64.0.2";
                 User = username;
                 Port = 22;
                 IdentityFile = "${homeDir}/.ssh/prismatic-koi-ed25519";
