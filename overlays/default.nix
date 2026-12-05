@@ -23,6 +23,12 @@ rec {
       # REMOVAL CONDITION: nixos-unstable has tailscale 1.106.3 or later.
       # Then delete this line.
       tailscale = masterPkgs.tailscale;
+      # openscad-unstable: the CTest suite fails because opencsg cannot load
+      # libGL after the move to Qt6. Bug: NixOS/nixpkgs#596414. Fix:
+      # NixOS/nixpkgs#595136 (opencsg: fix runtime loading of libGL).
+      # REMOVAL CONDITION: nixos-unstable contains nixpkgs commit 260b1b1
+      # (NixOS/nixpkgs#595136). Then delete this line.
+      openscad-unstable = masterPkgs.openscad-unstable;
       # bitwarden-cli comes from nixos-unstable. The #1894 protection is the
       # activation hook in modules/programs/bitwarden.nix. To re-pin, uncomment
       # the nixpkgs-stable input in flake.nix and the stablePkgs binding above,
