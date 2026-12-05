@@ -157,9 +157,14 @@ def ask_password(password_prompt_invocation):
             raise Exception("Could not unlock vault")
         master_pass = process.stdout.strip()
 
+    # Set the password only in the env of the child. Do not put it on argv:
+    # other processes can read argv from the process list.
+    env = os.environ.copy()
+    env["BITWARDEN_PASSWORD"] = master_pass
     return subprocess.check_output(
-        ["bw", "unlock", "--raw", master_pass],
+        ["bw", "unlock", "--raw", "--passwordenv", "BITWARDEN_PASSWORD"],
         text=True,
+        env=env,
     ).strip()
 
 
@@ -348,9 +353,14 @@ def pass_(domain, encoding, password_prompt_invocation):
 
 def get_totp_code(selection_id, domain_name, encoding, password_prompt_invocation):
     session_key = get_session_key(password_prompt_invocation)
+    # Do not put the session key on argv (--session): other processes can
+    # read argv from the process list.
+    env = os.environ.copy()
+    env["BW_SESSION"] = session_key
     process = subprocess.run(
-        ["bw", "get", "totp", "--session", session_key, selection_id],
+        ["bw", "get", "totp", selection_id],
         capture_output=True,
+        env=env,
     )
 
     err = process.stderr.decode(encoding).strip()
