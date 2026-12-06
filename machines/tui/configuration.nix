@@ -290,6 +290,14 @@ in
     mountOnMedia = true;
   };
 
+  # sound
+  # HDMI 1 (the TV) as default sink. WirePlumber falls back to the
+  # speaker when HDMI 1 is not connected.
+  services.pipewire.wireplumber.extraConfig."10-default-sink" = {
+    "wireplumber.settings"."default.configured.audio.sink" =
+      "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink";
+  };
+
   # This value determines the NixOS release from which the default
   # settings for stateful data, like file locations and database versions
   # on your system were taken. It‘s perfectly fine and recommended to leave
