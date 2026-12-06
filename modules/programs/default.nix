@@ -23,6 +23,7 @@
     ./gimp.nix
     ./git.nix
     ./golang.nix
+    ./greasemonkey-chrome-extension
     ./home-automation.nix
     ./k9s.nix
     ./kitty.nix

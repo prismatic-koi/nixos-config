@@ -11,6 +11,6 @@ let
     modules = [ ({ lib, ... }: { nx.desktop.theme = lib.mkForce theme; }) ];
   };
   inherit (themed) config;
-  scripts = config.home-manager.users.${config.nx.username}.programs.qutebrowser.greasemonkey;
+  scripts = config.nx.programs.greasemonkey.scripts;
 in
 builtins.head (builtins.filter (d: (d.name or "") == "theme.css.js") scripts)
