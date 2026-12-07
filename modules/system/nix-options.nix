@@ -26,6 +26,10 @@
           "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
           "lucidph3nx-nixos-config.cachix.org-1:gXiGMMDnozkXCjvOs9fOwKPZNIqf94ZA/YksjrKekHE="
         ];
+        extra-substituters = [ "https://prismatic-koi-home-ops.cachix.org" ];
+        extra-trusted-public-keys = [
+          "prismatic-koi-home-ops.cachix.org-1:k5zyaE/khw15PXCmbRhpbo0abev9/4fXkUhG2qxNP4Q="
+        ];
       };
       # automatic garbage collection
       gc = {
