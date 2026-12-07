@@ -134,10 +134,16 @@ jobs:
             done
             echo "${delim}"
           } >> "$GITHUB_OUTPUT"
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v8
         with:
-          token: ${{ secrets.FLAKE_UPDATE_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
           sign-commits: true
           add-paths: flake.lock
           body: ${{ steps.pr-body.outputs.body }}
