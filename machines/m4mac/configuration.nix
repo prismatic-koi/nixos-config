@@ -71,6 +71,7 @@ in
       tailscaleClient.enable = true;
       twg.enable = true;
       gcalcli.enable = true;
+      greasemonkeyChromeExtension.enable = true;
     };
     desktop = {
       theme = "edge";

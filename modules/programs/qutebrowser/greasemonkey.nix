@@ -41,25 +41,48 @@ let
     builtins.replaceStrings [ "#" "\"" ] [ "%23" "%22" ] singleLine;
 in
 {
-  config = lib.mkIf config.nx.programs.qutebrowser.enable {
-    home-manager.users.${config.nx.username} = {
-      programs.qutebrowser.greasemonkey = with config.theme; [
+  # The script list is set on every host, also when qutebrowser is off,
+  # because the Chrome extension (modules/programs/greasemonkey-chrome-extension)
+  # also reads it.
+  options.nx.programs.greasemonkey.scripts = lib.mkOption {
+    type = lib.types.listOf lib.types.package;
+    readOnly = true;
+    internal = true;
+    description = "The greasemonkey scripts that qutebrowser and the Chrome extension load.";
+  };
+
+  config = lib.mkMerge [
+    {
+      nx.programs.greasemonkey.scripts = with config.theme; [
         # css styling for the qute://start logo, themed at eval time from
         # config.theme — see qutebrowserLogoSvgThemed above
-        (pkgs.writeText "startpage-logo.css.js"
-          # css
-          ''
-            // ==UserScript==
-            // @name    Userstyle (startpage-logo.css)
-            // @include   /^qute://start/*/
-            // @include    about:blank
-            // ==/UserScript==
-            GM_addStyle(`
-            .logo {
-              content: url("data:image/svg+xml,${qutebrowserLogoSvgThemed}");
-            }
-            `)
-          ''
+        (
+          let
+            # The Chrome extension reads only this header. Thus a host that
+            # cannot build qutebrowser (the source of the logo) can evaluate
+            # the extension.
+            header = ''
+              // ==UserScript==
+              // @name    Userstyle (startpage-logo.css)
+              // @include   /^qute://start/*/
+              // @include    about:blank
+              // ==/UserScript==
+            '';
+          in
+          pkgs.writeTextFile {
+            name = "startpage-logo.css.js";
+            text =
+              header
+              # css
+              + ''
+                GM_addStyle(`
+                .logo {
+                  content: url("data:image/svg+xml,${qutebrowserLogoSvgThemed}");
+                }
+                `)
+              '';
+            passthru.userscriptHeader = header;
+          }
         )
         # select the Home Assistant frontend theme named after config.theme.
         # HA stores {"theme": name, "dark"?, ...} in localStorage.selectedTheme.
@@ -274,6 +297,10 @@ in
         #   text = builtins.readFile ./greasemonkey/reddit_delay_load.js;
         # })
       ];
-    };
-  };
+    }
+    (lib.mkIf config.nx.programs.qutebrowser.enable {
+      home-manager.users.${config.nx.username}.programs.qutebrowser.greasemonkey =
+        config.nx.programs.greasemonkey.scripts;
+    })
+  ];
 }
