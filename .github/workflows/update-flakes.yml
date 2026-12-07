@@ -138,6 +138,7 @@ jobs:
         uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.FLAKE_UPDATE_TOKEN }}
+          sign-commits: true
           add-paths: flake.lock
           body: ${{ steps.pr-body.outputs.body }}
           branch: flake-updates
