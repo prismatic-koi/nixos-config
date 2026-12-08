@@ -1020,6 +1020,14 @@ table.
   each key. `TestStagedDiff_NoExternalDiff` covers the `--no-ext-diff` of
   `prism quick pr`. `TestHostGit_PlantedRemoteHelper` plants a helper by a
   relative path and on `PATH`, and allows its transport in config.
+  `TestHostGit_PlantedConfigOnCreateWorktreeFetch` (#3576) covers the
+  fetch that `CreateWorktree` runs before it forks a new branch. The fetch
+  is `FetchRemote`, which runs through `OpenBare`, so it has the same pins
+  and environment as every other host fetch and adds no new git surface.
+  The test plants an ssh command, an `ext::` remote URL with its transport
+  allowed in config, an upload-pack command, and a `reference-transaction`
+  hook. No payload runs, the fetch fails, and the branch forks from local
+  main with a warning.
 - The test fixtures of `cmd`, `internal/git`, `internal/review`, and
   `internal/sidecar` use a local origin. Their `TestMain` calls
   `git.AllowFileTransportForTest`. `TestHostGit_FileTransportRefused`
