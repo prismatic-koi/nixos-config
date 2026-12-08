@@ -246,6 +246,44 @@ type CreatedWorktree struct {
 // branchName must already be sanitised. Returns a CreatedWorktree describing
 // what was created so callers can register a rollback.
 func CreateWorktree(projectPath, branchName string) (CreatedWorktree, error) {
+	return CreateWorktreeFrom(projectPath, branchName, "")
+}
+
+// ResolveForkBase fetches origin and returns the start point for a new
+// branch: "origin/<default>" when the fetch succeeds and that ref exists.
+// Otherwise it prints a warning to stderr that names the cause and returns
+// the local default branch name ("HEAD" when there is none). It never moves
+// the local default branch ref and never fails.
+func ResolveForkBase(projectPath string) string {
+	local := DefaultBranch(projectPath)
+	if local == "" {
+		local = "HEAD"
+	}
+	bare, err := OpenBare(projectPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: not fetching origin (%v); forking from local %s\n", err, local)
+		return local
+	}
+	if err := FetchRemote(projectPath); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: %v; forking from local %s, which can be behind origin\n", err, local)
+		return local
+	}
+	if local == "HEAD" {
+		return local
+	}
+	remoteRef := "refs/remotes/origin/" + local
+	if err := bare.Run("rev-parse", "--verify", remoteRef); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: %s does not exist after fetch; forking from local %s, which can be behind origin\n", remoteRef, local)
+		return local
+	}
+	return "origin/" + local
+}
+
+// CreateWorktreeFrom is CreateWorktree with an explicit start point for a
+// new branch. An empty base means ResolveForkBase, evaluated only when the
+// branch is new. Callers that create several branches that must share one
+// fork commit (abtest) resolve once and pass the result to each call.
+func CreateWorktreeFrom(projectPath, branchName, base string) (CreatedWorktree, error) {
 	bare, err := OpenBare(projectPath)
 	if err != nil {
 		return CreatedWorktree{}, err
@@ -284,11 +322,10 @@ func CreateWorktree(projectPath, branchName string) (CreatedWorktree, error) {
 	}
 
 	// New branch — fork from default.
-	base := DefaultBranch(projectPath)
 	if base == "" {
-		base = "HEAD"
+		base = ResolveForkBase(projectPath)
 	}
-	if out, err := bare.CombinedOutput("worktree", "add",
+	if out, err := bare.CombinedOutput("worktree", "add", "--no-track",
 		"-b", branchName, worktreeArg, base); err != nil {
 		return CreatedWorktree{}, fmt.Errorf("worktree add (new): %w: %s", err, out)
 	}

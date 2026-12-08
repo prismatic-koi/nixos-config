@@ -1429,6 +1429,9 @@ func runAbtestSpawn(cmd *cobra.Command, profileA, profileB string) error {
 
 	pairID := generateAbtestPairID()
 
+	// Fetch once so both legs fork from the same origin/<default> commit.
+	forkBase := git.ResolveForkBase(bareRoot)
+
 	// Shared result type for the goroutines.
 	type legResult struct {
 		sessionName  string
@@ -1468,6 +1471,7 @@ func runAbtestSpawn(cmd *cobra.Command, profileA, profileB string) error {
 				profileName:        leg.profileName,
 				branch:             leg.branch,
 				pairID:             pairID,
+				forkBase:           forkBase,
 				bareRoot:           bareRoot,
 				agentFlag:          agentFlag,
 				promptText:         promptText,
@@ -1558,6 +1562,7 @@ type spawnOneAbtestArgs struct {
 	branch             string
 	pairID             string
 	bareRoot           string
+	forkBase           string
 	agentFlag          string
 	promptText         string
 	promptSource       string
@@ -1581,7 +1586,7 @@ type spawnOneAbtestArgs struct {
 // any error.
 func spawnOneAbtest(cmd *cobra.Command, a spawnOneAbtestArgs) (sessionName, worktreePath string, err error) {
 	// Create the worktree.
-	created, err := git.CreateWorktree(a.bareRoot, a.branch)
+	created, err := git.CreateWorktreeFrom(a.bareRoot, a.branch, a.forkBase)
 	if err != nil {
 		return "", "", fmt.Errorf("create worktree for branch %q: %w", a.branch, err)
 	}
