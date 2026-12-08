@@ -189,7 +189,10 @@ func (f hostFixture) commitOnMain(t *testing.T, files map[string]string) {
 			t.Fatal(err)
 		}
 	}
-	for _, args := range [][]string{{"add", "."}, {"commit", "-q", "-m", "setup"}} {
+	// The setup commit goes to origin too. CreateWorktree forks a new
+	// branch from the fetched origin/main (#3576), so a commit that only
+	// local main holds is not in the fork.
+	for _, args := range [][]string{{"add", "."}, {"commit", "-q", "-m", "setup"}, {"push", "-q", "origin", "HEAD:main"}} {
 		if out, err := plainGit(t, f.main, args...); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
@@ -362,6 +365,59 @@ func TestHostGit_PlantedConfigHook(t *testing.T) {
 		t.Errorf("FetchRemote: %v", err)
 	}
 	f.requireNoPayload(t, "a host worktree add and fetch")
+}
+
+// TestHostGit_PlantedConfigOnCreateWorktreeFetch: the fetch that
+// CreateWorktree runs before it forks a new branch (#3576) runs on a
+// .bare/config that the worker can write. A planted ssh command, an ext::
+// remote URL with its transport allowed in config, an upload-pack command,
+// and a reference-transaction hook run nothing. The fetch is refused, the
+// spawn goes on, and the branch forks from local main with a warning.
+func TestHostGit_PlantedConfigOnCreateWorktreeFetch(t *testing.T) {
+	f := newHostFixture(t)
+	unsetEnv(t, "GIT_SSH_COMMAND")
+	unsetEnv(t, "GIT_SSH")
+	hooks := filepath.Join(f.bare(), "hooks")
+	if err := os.MkdirAll(hooks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hook := fmt.Sprintf("#!/bin/sh\n%s\nexit 0\n", f.payload("reftx"))
+	if err := os.WriteFile(filepath.Join(hooks, "reference-transaction"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plantConfig(t, f.bare(),
+		[2]string{"core.sshCommand", f.payload("sshcommand") + "; false"},
+		[2]string{"protocol.ext.allow", "always"},
+		[2]string{"remote.origin.url", "ext::" + f.payloadScript(t, "extremote", 1)},
+		[2]string{"remote.origin.uploadpack", f.payload("uploadpack") + "; git-upload-pack"},
+	)
+
+	f.requireControlFires(t, f.root, "--git-dir", ".bare", "fetch", "origin")
+	_ = os.Remove(f.marker)
+
+	local := mustRevParse(t, f.bare(), "refs/heads/main")
+	var created CreatedWorktree
+	var err error
+	stderr := captureStderr(t, func() { created, err = CreateWorktree(f.root, "fresh") })
+	if err != nil {
+		t.Fatalf("CreateWorktree: %v", err)
+	}
+	f.requireNoPayload(t, "the fetch of CreateWorktree")
+	if created.ForkPoint != local {
+		t.Errorf("ForkPoint = %s, want local main %s after the refused fetch", created.ForkPoint, local)
+	}
+	if !strings.Contains(stderr, "warning") || !strings.Contains(stderr, "transport 'ext' not allowed") {
+		t.Errorf("stderr = %q, want a warning that names the transport refusal", stderr)
+	}
+}
+
+func mustRevParse(t *testing.T, gitDir, ref string) string {
+	t.Helper()
+	out, err := exec.Command("git", "--git-dir", gitDir, "rev-parse", "--verify", ref).Output()
+	if err != nil {
+		t.Fatalf("rev-parse %s: %v", ref, err)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // TestHostGit_FileTransportRefused: a planted remote URL or push URL that
