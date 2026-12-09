@@ -1,4 +1,5 @@
 {
+  config,
   pkgs,
   lib,
   ...
@@ -44,6 +45,8 @@
     })
     # Darwin-specific settings
     (lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+      # macOS `wheel` holds only root; the user is in `admin`, so add them by name.
+      settings.trusted-users = [ config.nx.username ];
       optimise.automatic = true;
       gc.interval = {
         Weekday = 0;
