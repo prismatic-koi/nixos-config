@@ -42,7 +42,7 @@ in
                 })
               ];
               "node0" = {
-                HostName = "100.64.0.10";
+                HostName = "100.64.0.15";
                 User = username;
                 Port = 22;
                 IdentityFile = "${homeDir}/.ssh/prismatic-koi-ed25519";
