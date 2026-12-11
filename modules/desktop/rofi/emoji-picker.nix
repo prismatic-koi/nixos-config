@@ -41,7 +41,7 @@ with config.theme;
             let
               emojiRaw = builtins.fetchurl {
                 url = "https://raw.githubusercontent.com/Mange/rofi-emoji/refs/heads/master/all_emojis.txt";
-                sha256 = "1grr19rg5a8xl6mjnjc1fvmf7zx9jfj6y33qcasd2j1cvx8k5lbd";
+                sha256 = "0r3f7083y1m32b2bsf2ci95ay5wnp1nn08dl448irx3bg0fz6iyv";
               };
             in
             pkgs.runCommand "filtered-emojis" { nativeBuildInputs = [ pkgs.ripgrep ]; } ''
