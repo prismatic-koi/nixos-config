@@ -48,7 +48,7 @@ in
                 IdentityFile = "${homeDir}/.ssh/prismatic-koi-ed25519";
               };
               "node1" = {
-                HostName = "100.64.0.11";
+                HostName = "100.64.0.12";
                 User = username;
                 Port = 22;
                 IdentityFile = "${homeDir}/.ssh/prismatic-koi-ed25519";
