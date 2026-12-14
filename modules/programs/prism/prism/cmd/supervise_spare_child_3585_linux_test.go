@@ -131,11 +131,28 @@ func startSpareChildHelper(t *testing.T, spare bool, grace time.Duration, inner 
 	return helper, pid, marker
 }
 
-// awaitHelperExit waits for the helper and returns its exit code.
-func awaitHelperExit(t *testing.T, helper *exec.Cmd, within time.Duration) int {
-	t.Helper()
+// helperExit starts the wait for the helper. The helper is a child of the
+// test, so it stays a zombie until this wait, and kill(pid, 0) cannot show
+// its exit.
+func helperExit(helper *exec.Cmd) <-chan error {
 	done := make(chan error, 1)
 	go func() { done <- helper.Wait() }()
+	return done
+}
+
+// requireHelperRuns fails the test if the helper exits within d.
+func requireHelperRuns(t *testing.T, done <-chan error, d time.Duration, why string) {
+	t.Helper()
+	select {
+	case err := <-done:
+		t.Fatalf("helper exited (%v) %s, want it to wait for inner", err, why)
+	case <-time.After(d):
+	}
+}
+
+// awaitHelperExit waits for the helper and returns its exit code.
+func awaitHelperExit(t *testing.T, done <-chan error, within time.Duration) int {
+	t.Helper()
 	select {
 	case err := <-done:
 		if err == nil {
@@ -162,7 +179,7 @@ func TestSuperviseChild_SpareChildLetsTheAgentEndItsShutdown_3585(t *testing.T) 
 	if err := syscall.Kill(pid, syscall.SIGHUP); err != nil {
 		t.Fatal(err)
 	}
-	if code := awaitHelperExit(t, helper, 5*time.Second); code != 0 {
+	if code := awaitHelperExit(t, helperExit(helper), 5*time.Second); code != 0 {
 		t.Errorf("helper exit code %d, want 0: outer must exit cleanly after inner", code)
 	}
 	if got := strings.TrimSpace(readFileString(marker)); got != "done" {
@@ -181,7 +198,7 @@ func TestSuperviseChild_WithoutSpareChildTheAgentIsKilled_3585(t *testing.T) {
 	if err := syscall.Kill(pid, syscall.SIGHUP); err != nil {
 		t.Fatal(err)
 	}
-	if code := awaitHelperExit(t, helper, 5*time.Second); code != 11 {
+	if code := awaitHelperExit(t, helperExit(helper), 5*time.Second); code != 11 {
 		t.Errorf("helper exit code %d, want 11: SIGHUP ends outer", code)
 	}
 	time.Sleep(300 * time.Millisecond)
@@ -201,14 +218,12 @@ func TestSuperviseChild_SpareChildSecondStopSignalReachesTheChild_3585(t *testin
 	if err := syscall.Kill(pid, syscall.SIGHUP); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(300 * time.Millisecond)
-	if err := syscall.Kill(pid, 0); err != nil {
-		t.Fatalf("helper ended after the first SIGHUP (%v), want it to wait for inner", err)
-	}
+	done := helperExit(helper)
+	requireHelperRuns(t, done, 500*time.Millisecond, "after the first SIGHUP")
 	if err := syscall.Kill(pid, syscall.SIGHUP); err != nil {
 		t.Fatal(err)
 	}
-	if code := awaitHelperExit(t, helper, 5*time.Second); code != 11 {
+	if code := awaitHelperExit(t, done, 5*time.Second); code != 11 {
 		t.Errorf("helper exit code %d, want 11: the second SIGHUP ends outer", code)
 	}
 }
@@ -220,11 +235,13 @@ func TestSuperviseChild_SpareChildGraceReachesTheChild_3585(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping process-spawning test in -short mode")
 	}
-	helper, pid, _ := startSpareChildHelper(t, true, 300*time.Millisecond, "hang")
+	helper, pid, _ := startSpareChildHelper(t, true, 1500*time.Millisecond, "hang")
 	if err := syscall.Kill(pid, syscall.SIGHUP); err != nil {
 		t.Fatal(err)
 	}
-	if code := awaitHelperExit(t, helper, 5*time.Second); code != 11 {
+	done := helperExit(helper)
+	requireHelperRuns(t, done, 500*time.Millisecond, "before the end of the grace")
+	if code := awaitHelperExit(t, done, 5*time.Second); code != 11 {
 		t.Errorf("helper exit code %d, want 11: the end of the grace ends outer", code)
 	}
 }
