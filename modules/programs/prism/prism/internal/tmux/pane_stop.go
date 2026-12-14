@@ -41,7 +41,11 @@ var (
 // It skips a dead pane. It also skips a pane whose process is this process
 // or an ancestor of it: the signal can stop the caller before its kill.
 func hangUpPanes(timeout time.Duration, listArgs ...string) []int {
-	pids := livePanePIDs(listArgs...)
+	return hangUpProcesses(livePanePIDs(listArgs...), timeout)
+}
+
+// hangUpProcesses is hangUpPanes after the list of the pane processes.
+func hangUpProcesses(pids []int, timeout time.Duration) []int {
 	if len(pids) == 0 {
 		return nil
 	}

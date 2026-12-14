@@ -29,6 +29,11 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	// A pane of a test server runs this binary as a fake pi
+	// (kill_session_pi_3585_test.go).
+	if mode := os.Getenv(fakePIModeEnv); mode != "" {
+		os.Exit(runFakePI(mode))
+	}
 	restore := isolateTmuxTmpdir()
 	code := m.Run()
 	restore()

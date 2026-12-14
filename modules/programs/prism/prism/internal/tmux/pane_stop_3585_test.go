@@ -126,11 +126,9 @@ func TestKillSession_HangsUpPaneBeforeTheKill_3585(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	start := time.Now()
 	if err := KillSession("repo@feat"); err != nil {
 		t.Fatalf("KillSession: %v", err)
 	}
-	elapsed := time.Since(start)
 
 	lines := f.lines(t)
 	rename, list, hup, kill := index(lines, "rename-session"), index(lines, "list-panes"), index(lines, "hup"), index(lines, "kill-session")
@@ -140,10 +138,21 @@ func TestKillSession_HangsUpPaneBeforeTheKill_3585(t *testing.T) {
 	if !strings.Contains(lines[list], "=prism-closing-") || !strings.Contains(lines[kill], "=prism-closing-") {
 		t.Errorf("list-panes and kill-session must target the closing name; log:\n%s", strings.Join(lines, "\n"))
 	}
-	// AC: the stop of a pane process that exits on the signal takes no
-	// more than 1 s longer.
-	if elapsed > time.Second {
-		t.Errorf("KillSession took %v, want at most 1s for a pane process that exits on SIGHUP", elapsed)
+}
+
+// TestHangUpProcesses_ExitOnTheSignalAddsLittleTime_3585 measures the time
+// that the change adds to a stop: the signal and the wait. The list-panes
+// call is not in it, because the fake tmux of this file is much slower than
+// tmux. AC: the stop of a session that exits on the signal takes no more
+// than 1 s longer.
+func TestHangUpProcesses_ExitOnTheSignalAddsLittleTime_3585(t *testing.T) {
+	pid := startPaneProcess(t, filepath.Join(t.TempDir(), "log"), true)
+	start := time.Now()
+	if running := hangUpProcesses([]int{pid}, 5*time.Second); len(running) > 0 {
+		t.Fatalf("processes %v still run, want none", running)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("signal and wait took %v, want at most 1s for a process that exits on SIGHUP", elapsed)
 	}
 }
 
@@ -167,11 +176,25 @@ func TestKillSession_ClosesThePaneAtTheTimeout_3585(t *testing.T) {
 	if elapsed < timeout {
 		t.Errorf("KillSession returned after %v, want a wait of the time limit %v", elapsed, timeout)
 	}
-	if elapsed > timeout+2*time.Second {
-		t.Errorf("KillSession returned after %v, want about the time limit %v", elapsed, timeout)
-	}
 	if index(f.lines(t), "kill-session") < 0 {
 		t.Errorf("no kill-session after the time limit; log:\n%s", strings.Join(f.lines(t), "\n"))
+	}
+}
+
+// TestHangUpProcesses_StopsWaitingAtTheTimeout_3585: the wait for a
+// process that ignores SIGHUP ends at the time limit, and names the
+// process.
+func TestHangUpProcesses_StopsWaitingAtTheTimeout_3585(t *testing.T) {
+	const timeout = 300 * time.Millisecond
+	pid := startPaneProcess(t, filepath.Join(t.TempDir(), "log"), false)
+	start := time.Now()
+	running := hangUpProcesses([]int{pid}, timeout)
+	elapsed := time.Since(start)
+	if !slices.Equal(running, []int{pid}) {
+		t.Errorf("running = %v, want [%d]", running, pid)
+	}
+	if elapsed < timeout || elapsed > timeout+time.Second {
+		t.Errorf("wait took %v, want about %v", elapsed, timeout)
 	}
 }
 
@@ -313,12 +336,8 @@ func TestKillServer_HangsUpEachPaneBeforeTheKill_3585(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	start := time.Now()
 	if err := KillServer(); err != nil {
 		t.Fatalf("KillServer: %v", err)
-	}
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Errorf("KillServer took %v, want at most 1s for pane processes that exit on SIGHUP", elapsed)
 	}
 
 	lines := f.lines(t)
