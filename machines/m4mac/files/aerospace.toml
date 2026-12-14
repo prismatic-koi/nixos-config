@@ -1,3 +1,5 @@
+# See: https://nikitabobko.github.io/AeroSpace/guide#config-version
+config-version = 2
 
 # You can use it to add commands that run after login to macOS user session.
 # 'start-at-login' needs to be 'true' for 'after-login-command' to work
@@ -11,6 +13,9 @@ after-startup-command = []
 
 # Start AeroSpace at login
 start-at-login = true
+
+# Keep workspaces 1-9 open. In config-version 2 the default is an empty array.
+persistent-workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
 
 # Normalizations. See: https://nikitabobko.github.io/AeroSpace/guide#normalization
 enable-normalization-flatten-containers = false
