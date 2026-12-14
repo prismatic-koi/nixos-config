@@ -175,7 +175,7 @@ func superviseForwardSignals(proc *os.Process, stopCh <-chan struct{}, opts Supe
 				continue
 			}
 			stop := sig.(syscall.Signal)
-			if false && opts.SpareChild && !spared {
+			if opts.SpareChild && !spared {
 				spared = true
 				if signalGroupExceptLeader(proc.Pid, stop) {
 					graceSig = stop

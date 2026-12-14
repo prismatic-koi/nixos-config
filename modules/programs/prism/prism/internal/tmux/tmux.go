@@ -425,7 +425,7 @@ func KillSession(name string) error {
 		_, killErr := run("kill-session", "-t", "="+name)
 		return killErr
 	}
-	// NEGATIVE CONTROL: hang-up disabled
+	hangUpPanes(paneStopTimeout, "-s", "-t", "="+closing)
 	if _, err := run("kill-session", "-t", "="+closing); err != nil {
 		if _, hasErr := run("has-session", "-t", "="+closing); hasErr != nil {
 			return nil
@@ -447,7 +447,7 @@ func KillServer() error {
 				_, _ = run("rename-session", "-t", "="+name, ClosingSessionPrefix+rand.Text())
 			}
 		}
-		// NEGATIVE CONTROL: hang-up disabled
+		hangUpPanes(paneStopTimeout, "-a")
 	}
 	_, err := run("kill-server")
 	return err
