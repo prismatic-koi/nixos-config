@@ -126,6 +126,9 @@ func startFakePISession(t *testing.T, s *server, name, mode string, busy bool) s
 		"-e", fakePIModeEnv+"="+mode,
 		"-e", fakePILogEnv+"="+logPath,
 		"-e", fakePIBusyEnv+"="+boolEnv(busy),
+		// A -race binary sleeps 1 s at exit by default, which the
+		// timing checks would count as stop time.
+		"-e", "GORACE=atexit_sleep_ms=0",
 		shellQuote(self)); err != nil {
 		t.Fatalf("start fake pi session: %v", err)
 	}

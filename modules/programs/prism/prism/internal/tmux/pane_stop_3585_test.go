@@ -184,6 +184,32 @@ func TestKillSession_ClosesThePaneAtTheTimeout_3585(t *testing.T) {
 	}
 }
 
+// TestHangUpProcesses_ZombieAddsNoWait_3585: a pane process that exited
+// and that tmux did not reap yet is a zombie. It closed its terminal, so
+// the stop does not wait for it.
+func TestHangUpProcesses_ZombieAddsNoWait_3585(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", "exit 0")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Wait() })
+	pid := cmd.Process.Pid
+	deadline := time.Now().Add(5 * time.Second)
+	for !isZombie(pid) {
+		if time.Now().After(deadline) {
+			t.Skipf("process %d is not a zombie after 5s here", pid)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	start := time.Now()
+	if running := hangUpProcesses([]int{pid}, 5*time.Second); len(running) > 0 {
+		t.Errorf("processes %v still run, want none: a zombie does not run", running)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("wait took %v, want no wait for a zombie", elapsed)
+	}
+}
+
 // TestHangUpProcesses_StopsWaitingAtTheTimeout_3585: the wait for a
 // process that ignores SIGHUP ends at the time limit, and names the
 // process.

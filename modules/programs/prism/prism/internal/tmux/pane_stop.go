@@ -23,9 +23,16 @@ const maxAncestry = 64
 var (
 	paneStopTimeout   = PaneStopTimeout
 	signalPaneProcess = func(pid int, sig syscall.Signal) error { return syscall.Kill(pid, sig) }
-	paneProcessExists = func(pid int) bool { return !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }
+	paneProcessRuns   = processRuns
 	parentPIDOf       = parentPID
 )
+
+// processRuns reports whether pid runs. A zombie does not run: it closed
+// its terminal, and only waits for its parent to reap it. A tmux that is
+// slow to reap a pane process must not make the stop wait.
+func processRuns(pid int) bool {
+	return !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) && !isZombie(pid)
+}
 
 // hangUpPanes sends SIGHUP to the process of each live pane that
 // `list-panes <listArgs>` gives. Then it waits until each of these processes
@@ -140,7 +147,7 @@ func waitProcessesExit(pids []int, timeout time.Duration) []int {
 	for {
 		var running []int
 		for _, pid := range pids {
-			if paneProcessExists(pid) {
+			if paneProcessRuns(pid) {
 				running = append(running, pid)
 			}
 		}

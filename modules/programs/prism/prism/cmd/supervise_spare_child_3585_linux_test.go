@@ -119,6 +119,9 @@ func startSpareChildHelper(t *testing.T, spare bool, grace time.Duration, inner 
 		spareGraceEnv + "=" + grace.String(),
 		spareMarkerEnv + "=" + marker,
 		spareInnerEnv + "=" + inner,
+		// A -race binary sleeps 1 s at exit by default. Three of them
+		// exit in a row here.
+		"GORACE=atexit_sleep_ms=0",
 	})
 	line, err := bufio.NewReader(stdout).ReadString('\n')
 	if err != nil {
