@@ -40,8 +40,30 @@ var (
 //
 // It skips a dead pane. It also skips a pane whose process is this process
 // or an ancestor of it: the signal can stop the caller before its kill.
+//
+// Before the signal, it sets remain-on-exit off on the window of each pane.
+// tmux then runs pane-exited, not pane-died, when the process exits. The
+// pane-died hook of tmux.nix expands #{session_name} when it runs, and the
+// kill can remove the session first. tmux then expands the formats from
+// another live session, often its agent pane, and the hook would set that
+// session to interrupted. A pane whose window keeps remain-on-exit gets no
+// signal.
 func hangUpPanes(timeout time.Duration, listArgs ...string) []int {
-	return hangUpProcesses(livePanePIDs(listArgs...), timeout)
+	panes := livePanes(listArgs...)
+	remainOff := map[string]bool{}
+	var pids []int
+	for _, p := range panes {
+		off, done := remainOff[p.window]
+		if !done {
+			_, err := run("set-option", "-w", "-t", p.window, "remain-on-exit", "off")
+			off = err == nil
+			remainOff[p.window] = off
+		}
+		if off {
+			pids = append(pids, p.pid)
+		}
+	}
+	return hangUpProcesses(pids, timeout)
 }
 
 // hangUpProcesses is hangUpPanes after the list of the pane processes.
@@ -62,29 +84,34 @@ func hangUpProcesses(pids []int, timeout time.Duration) []int {
 	return waitProcessesExit(sent, timeout)
 }
 
-// livePanePIDs returns the process of each pane that `list-panes <listArgs>`
-// gives and that has not exited. A dead pane keeps the PID of its old
-// process, which another process can now have.
-func livePanePIDs(listArgs ...string) []int {
+type livePane struct {
+	pid    int
+	window string // window ID, for example "@3"
+}
+
+// livePanes returns each pane that `list-panes <listArgs>` gives and whose
+// process has not exited. A dead pane keeps the PID of its old process,
+// which another process can now have.
+func livePanes(listArgs ...string) []livePane {
 	args := append([]string{"list-panes"}, listArgs...)
-	args = append(args, "-F", "#{pane_pid} #{pane_dead}")
+	args = append(args, "-F", "#{pane_pid} #{window_id} #{pane_dead}")
 	out, err := run(args...)
 	if err != nil {
 		return nil
 	}
-	var pids []int
+	var panes []livePane
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
-		if len(f) == 0 || (len(f) > 1 && f[1] == "1") {
+		if len(f) < 2 || (len(f) > 2 && f[2] == "1") {
 			continue
 		}
 		// Safety rule: kill(2) sends to a group for 0 and -1, and PID 1
 		// is never a pane process.
 		if pid, err := strconv.Atoi(f[0]); err == nil && pid > 1 {
-			pids = append(pids, pid)
+			panes = append(panes, livePane{pid: pid, window: f[1]})
 		}
 	}
-	return pids
+	return panes
 }
 
 // callerLineage returns this process and each ancestor of it that

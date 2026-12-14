@@ -117,12 +117,13 @@ func setPaneStopTimeout(t *testing.T, d time.Duration) {
 }
 
 // TestKillSession_HangsUpPaneBeforeTheKill_3585: the pane process gets
-// SIGHUP and exits before tmux closes its terminal.
+// SIGHUP and exits before tmux closes its terminal. remain-on-exit is off on
+// its window before the signal, so tmux runs no pane-died hook.
 func TestKillSession_HangsUpPaneBeforeTheKill_3585(t *testing.T) {
 	setPaneStopTimeout(t, 5*time.Second)
 	f := newFakeTmux(t, "", "")
 	pid := startPaneProcess(t, f.log, true)
-	if err := os.WriteFile(filepath.Join(f.dir, "panes"), []byte(fmt.Sprintf("%d 0\n", pid)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(f.dir, "panes"), []byte(fmt.Sprintf("%d @1 0\n", pid)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -132,8 +133,10 @@ func TestKillSession_HangsUpPaneBeforeTheKill_3585(t *testing.T) {
 
 	lines := f.lines(t)
 	rename, list, hup, kill := index(lines, "rename-session"), index(lines, "list-panes"), index(lines, "hup"), index(lines, "kill-session")
-	if rename < 0 || list < 0 || hup < 0 || kill < 0 || !(rename < list && list < hup && hup < kill) {
-		t.Fatalf("want rename-session, list-panes, hup, kill-session in this order; log:\n%s", strings.Join(lines, "\n"))
+	remainOff := index(lines, "set-option -w -t @1 remain-on-exit off")
+	if rename < 0 || list < 0 || remainOff < 0 || hup < 0 || kill < 0 ||
+		!(rename < list && list < remainOff && remainOff < hup && hup < kill) {
+		t.Fatalf("want rename-session, list-panes, set-option remain-on-exit off, hup, kill-session in this order; log:\n%s", strings.Join(lines, "\n"))
 	}
 	if !strings.Contains(lines[list], "=prism-closing-") || !strings.Contains(lines[kill], "=prism-closing-") {
 		t.Errorf("list-panes and kill-session must target the closing name; log:\n%s", strings.Join(lines, "\n"))
@@ -163,7 +166,7 @@ func TestKillSession_ClosesThePaneAtTheTimeout_3585(t *testing.T) {
 	setPaneStopTimeout(t, timeout)
 	f := newFakeTmux(t, "", "")
 	pid := startPaneProcess(t, f.log, false)
-	if err := os.WriteFile(filepath.Join(f.dir, "panes"), []byte(fmt.Sprintf("%d 0\n", pid)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(f.dir, "panes"), []byte(fmt.Sprintf("%d @1 0\n", pid)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -211,7 +214,7 @@ func TestKillSession_NoWaitForAnExitedPaneProcess_3585(t *testing.T) {
 	// A dead pane keeps the PID of its old process. Here another process
 	// has that PID, and it must not get the signal.
 	other := startPaneProcess(t, f.log, true)
-	panes := fmt.Sprintf("%d 1\n%d 0\n", other, exited.Process.Pid)
+	panes := fmt.Sprintf("%d @1 1\n%d @1 0\n", other, exited.Process.Pid)
 	if err := os.WriteFile(filepath.Join(f.dir, "panes"), []byte(panes), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +249,7 @@ func TestKillSession_NoSignalToTheCaller_3585(t *testing.T) {
 	}
 	t.Cleanup(func() { signalPaneProcess = orig })
 
-	f := newFakeTmux(t, fmt.Sprintf("%d 0\n%d 0\n", os.Getpid(), os.Getppid()), "")
+	f := newFakeTmux(t, fmt.Sprintf("%d @1 0\n%d @2 0\n", os.Getpid(), os.Getppid()), "")
 	if err := KillSession("repo@feat"); err != nil {
 		t.Fatalf("KillSession: %v", err)
 	}
@@ -311,7 +314,7 @@ func TestKillSession_NoSignalWhenTheRenameFails_3585(t *testing.T) {
 	setPaneStopTimeout(t, 5*time.Second)
 	f := newFakeTmux(t, "", "", "rename-session")
 	pid := startPaneProcess(t, f.log, true)
-	if err := os.WriteFile(filepath.Join(f.dir, "panes"), []byte(fmt.Sprintf("%d 0\n", pid)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(f.dir, "panes"), []byte(fmt.Sprintf("%d @1 0\n", pid)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_ = KillSession("repo@feat")
@@ -324,6 +327,49 @@ func TestKillSession_NoSignalWhenTheRenameFails_3585(t *testing.T) {
 	}
 }
 
+// TestKillSession_NoSignalWhenRemainOnExitStaysOn_3585: if remain-on-exit
+// cannot be set off, the pane-died hook could run after the kill with the
+// formats of another live session. So the pane gets the plain kill.
+func TestKillSession_NoSignalWhenRemainOnExitStaysOn_3585(t *testing.T) {
+	setPaneStopTimeout(t, 5*time.Second)
+	f := newFakeTmux(t, "", "", "set-option")
+	pid := startPaneProcess(t, f.log, true)
+	if err := os.WriteFile(filepath.Join(f.dir, "panes"), []byte(fmt.Sprintf("%d @1 0\n", pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := KillSession("repo@feat"); err != nil {
+		t.Fatalf("KillSession: %v", err)
+	}
+	lines := f.lines(t)
+	if index(lines, "hup") >= 0 {
+		t.Errorf("the pane process got SIGHUP, want none when remain-on-exit stays on; log:\n%s", strings.Join(lines, "\n"))
+	}
+	if index(lines, "kill-session") < 0 {
+		t.Errorf("no kill-session; log:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+// TestKillServer_ServerThatExitedByItself_3585: the server exits by itself
+// when its last session closes after the pane processes exit. KillServer
+// then reports success.
+func TestKillServer_ServerThatExitedByItself_3585(t *testing.T) {
+	setPaneStopTimeout(t, 5*time.Second)
+	newFakeTmux(t, "", "repo@a\n", "kill-server", "info")
+	if err := KillServer(); err != nil {
+		t.Errorf("KillServer = %v, want nil: the server is gone", err)
+	}
+}
+
+// TestKillServer_KillFailsOnALiveServer_3585: a kill-server that fails while
+// the server runs is an error.
+func TestKillServer_KillFailsOnALiveServer_3585(t *testing.T) {
+	setPaneStopTimeout(t, 5*time.Second)
+	newFakeTmux(t, "", "repo@a\n", "kill-server")
+	if err := KillServer(); err == nil {
+		t.Error("KillServer = nil, want the error of kill-server")
+	}
+}
+
 // TestKillServer_HangsUpEachPaneBeforeTheKill_3585: KillServer renames each
 // session, sends SIGHUP to each pane process, waits for both at the same
 // time, and then kills the server.
@@ -332,7 +378,7 @@ func TestKillServer_HangsUpEachPaneBeforeTheKill_3585(t *testing.T) {
 	f := newFakeTmux(t, "", "repo@a\nrepo@b\n")
 	a := startPaneProcess(t, f.log, true)
 	b := startPaneProcess(t, f.log, true)
-	if err := os.WriteFile(filepath.Join(f.dir, "panes"), []byte(fmt.Sprintf("%d 0\n%d 0\n", a, b)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(f.dir, "panes"), []byte(fmt.Sprintf("%d @1 0\n%d @2 0\n", a, b)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -351,8 +397,9 @@ func TestKillServer_HangsUpEachPaneBeforeTheKill_3585(t *testing.T) {
 		}
 	}
 	list, kill := index(lines, "list-panes -a"), index(lines, "kill-server")
-	if len(renames) != 2 || len(hups) != 2 || list < 0 || kill < 0 ||
-		renames[1] > list || list > hups[0] || hups[1] > kill {
-		t.Fatalf("want 2 renames, list-panes -a, 2 hups, kill-server in this order; log:\n%s", strings.Join(lines, "\n"))
+	remainOff := index(lines, "set-option -w -t @2 remain-on-exit off")
+	if len(renames) != 2 || len(hups) != 2 || list < 0 || remainOff < 0 || kill < 0 ||
+		renames[1] > list || list > remainOff || remainOff > hups[0] || hups[1] > kill {
+		t.Fatalf("want 2 renames, list-panes -a, set-option remain-on-exit off, 2 hups, kill-server in this order; log:\n%s", strings.Join(lines, "\n"))
 	}
 }

@@ -223,29 +223,50 @@ func TestAPI_KillSession_SessionClosesByItself_3585(t *testing.T) {
 	}
 }
 
-// TestAPI_KillSession_PaneDiedHookGetsClosingName_3585: the agent pane
-// process now exits before the kill, so tmux runs the pane-died hook. The
-// hook must get the closing name, which has no agent_status row, as the
-// session-closed hook does (#3297).
-func TestAPI_KillSession_PaneDiedHookGetsClosingName_3585(t *testing.T) {
+// TestAPI_KillSession_RunsNoPaneDiedHook_3585: the pane processes exit
+// before the kill, but tmux must run no pane-died hook for them. The hook
+// expands its formats when it runs. After the kill, tmux expands them from
+// another live session, and the prism hook would set that session to
+// interrupted. A later pane of another session, which exits with status 3,
+// shows that the hook runs on this server.
+func TestAPI_KillSession_RunsNoPaneDiedHook_3585(t *testing.T) {
 	s := newServer(t)
 	withServer(t, s)
 	s.setGlobal("remain-on-exit", "on")
 	hookLog := filepath.Join(t.TempDir(), "hook.log")
 	if err := s.run("set-hook", "-g", "pane-died",
-		"run-shell 'printf \"%s\\n\" \"#{session_name}\" >> "+hookLog+"'"); err != nil {
+		"run-shell 'printf \"%s %s\\n\" \"#{session_name}\" \"#{pane_dead_status}\" >> "+hookLog+"'"); err != nil {
 		t.Fatalf("set-hook: %v", err)
 	}
 	logPath := startFakePISession(t, s, "repo@feat", "pi", false)
+	gate := filepath.Join(t.TempDir(), "gate")
+	if err := s.run("new-session", "-d", "-s", "repo@sentinel", "-c", os.TempDir(),
+		"while [ ! -e "+shellQuote(gate)+" ]; do sleep 0.05; done; exit 3"); err != nil {
+		t.Fatalf("start the sentinel session: %v", err)
+	}
 
 	if err := tmux.KillSession("repo@feat"); err != nil {
 		t.Fatalf("KillSession: %v", err)
 	}
 	requireCleanPIStop(t, logPath)
-	time.Sleep(200 * time.Millisecond)
-	for _, name := range strings.Fields(readFile(hookLog)) {
-		if !strings.HasPrefix(name, tmux.ClosingSessionPrefix) {
-			t.Errorf("pane-died hook got session name %q, want a name that starts with %q", name, tmux.ClosingSessionPrefix)
+
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const sentinelRun = "repo@sentinel 3"
+	deadline := time.Now().Add(15 * time.Second)
+	for !strings.Contains(readFile(hookLog), sentinelRun) {
+		if time.Now().After(deadline) {
+			t.Fatalf("no pane-died run for the sentinel in 15s; hook log: %q", readFile(hookLog))
+		}
+		// tmux 3.4 can miss the SIGCHLD of a pane process until another
+		// child of the server exits (see waitRun in cmd).
+		_ = s.run("run-shell", "-b", "true")
+		time.Sleep(200 * time.Millisecond)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(readFile(hookLog)), "\n") {
+		if line != sentinelRun {
+			t.Errorf("pane-died hook run %q, want only %q: the kill must run no pane-died hook", line, sentinelRun)
 		}
 	}
 }
