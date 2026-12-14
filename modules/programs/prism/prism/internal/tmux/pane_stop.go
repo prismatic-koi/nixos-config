@@ -34,9 +34,13 @@ func processRuns(pid int) bool {
 	return !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) && !isZombie(pid)
 }
 
-// hangUpPanes sends SIGHUP to the process of each live pane that
-// `list-panes <listArgs>` gives. Then it waits until each of these processes
+// hangUpPanes sends SIGHUP to the process of each live pane of the tmux
+// sessions named in sessions. Then it waits until each of these processes
 // exits, or until timeout passes. It returns the processes that still run.
+//
+// Give only sessions with a ClosingSessionPrefix name. A session closes by
+// itself when its last pane process exits, and the session-closed hook
+// must not get a real name (#3297).
 //
 // The close of a pane terminal sends the same signal to the pane process,
 // but tmux closes the terminal first. A pi that writes to its terminal
@@ -55,8 +59,11 @@ func processRuns(pid int) bool {
 // another live session, often its agent pane, and the hook would set that
 // session to interrupted. A pane whose window keeps remain-on-exit gets no
 // signal.
-func hangUpPanes(timeout time.Duration, listArgs ...string) []int {
-	panes := livePanes(listArgs...)
+func hangUpPanes(timeout time.Duration, sessions ...string) []int {
+	var panes []livePane
+	for _, s := range sessions {
+		panes = append(panes, livePanes("-s", "-t", "="+s)...)
+	}
 	remainOff := map[string]bool{}
 	var pids []int
 	for _, p := range panes {

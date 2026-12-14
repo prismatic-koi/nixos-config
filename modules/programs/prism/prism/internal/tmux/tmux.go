@@ -425,7 +425,7 @@ func KillSession(name string) error {
 		_, killErr := run("kill-session", "-t", "="+name)
 		return killErr
 	}
-	hangUpPanes(paneStopTimeout, "-s", "-t", "="+closing)
+	hangUpPanes(paneStopTimeout, closing)
 	if _, err := run("kill-session", "-t", "="+closing); err != nil {
 		if _, hasErr := run("has-session", "-t", "="+closing); hasErr != nil {
 			return nil
@@ -437,22 +437,32 @@ func KillSession(name string) error {
 }
 
 // KillServer kills the tmux server. Before the kill, it gives each session a
-// ClosingSessionPrefix name, and stops the pane processes as KillSession
-// does. The waits of all the panes run at the same time, so the kill waits
-// PaneStopTimeout at most. When the last session closes by itself, the
-// server exits by itself, and KillServer reports success.
+// ClosingSessionPrefix name, and stops the pane processes of each session
+// that it renamed, as KillSession does. The waits of all the panes run at
+// the same time, so the kill waits PaneStopTimeout at most. When the last
+// session closes by itself, the server exits by itself, and KillServer
+// reports success.
+//
+// A session that it cannot rename, or that starts after its list, gets no
+// SIGHUP, and stops at kill-server. It must not close by itself under its
+// real name while the server still answers: the session-closed hook would
+// then end its rows, and `prism restart` would not restore it (#3297).
 func KillServer() error {
 	out, err := run("list-sessions", "-F", "#{session_name}")
 	if err != nil {
 		_, killErr := run("kill-server")
 		return killErr
 	}
+	var renamed []string
 	for _, name := range strings.Split(out, "\n") {
 		if name = strings.TrimSpace(name); name != "" {
-			_, _ = run("rename-session", "-t", "="+name, ClosingSessionPrefix+rand.Text())
+			closing := ClosingSessionPrefix + rand.Text()
+			if _, err := run("rename-session", "-t", "="+name, closing); err == nil {
+				renamed = append(renamed, closing)
+			}
 		}
 	}
-	hangUpPanes(paneStopTimeout, "-a")
+	hangUpPanes(paneStopTimeout, renamed...)
 	if _, err := run("kill-server"); err != nil {
 		if _, infoErr := run("info"); infoErr != nil {
 			return nil

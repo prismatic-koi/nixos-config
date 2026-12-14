@@ -24,9 +24,11 @@ type fakeTmux struct {
 	log string
 }
 
-// newFakeTmux points TmuxBin at a fake tmux. Its list-panes prints panes,
-// and its list-sessions prints sessions. Each name in fail makes that tmux
-// command exit 1.
+// newFakeTmux points TmuxBin at a fake tmux. Its list-sessions prints
+// sessions. Its list-panes prints the file panes-<name> for the session
+// that rename-session renamed from <name> (setSessionPanes), else panes.
+// Each name in fail makes that tmux command exit 1. A file
+// rename-fails-<name> makes the rename of the session <name> exit 1.
 func newFakeTmux(t *testing.T, panes, sessions string, fail ...string) *fakeTmux {
 	t.Helper()
 	dir := t.TempDir()
@@ -40,14 +42,22 @@ func newFakeTmux(t *testing.T, panes, sessions string, fail ...string) *fakeTmux
 	for _, cmd := range fail {
 		fmt.Fprintf(&failCases, "  %s) exit 1 ;;\n", cmd)
 	}
+	// rename-session -t =<old> <new> records <old> in map-<new>.
+	// list-panes -s -t =<new> reads it back.
 	script := fmt.Sprintf(`#!/bin/sh
 echo "$*" >> %[1]q
+d=%[3]q
 case "$1" in
-%[2]s  list-panes) cat %[3]q ;;
-  list-sessions) cat %[4]q ;;
+%[2]s  rename-session)
+    [ -e "$d/rename-fails-${3#=}" ] && exit 1
+    printf '%%s' "${3#=}" > "$d/map-$4" ;;
+  list-panes)
+    old=$(cat "$d/map-${4#=}" 2>/dev/null)
+    if [ -n "$old" ] && [ -e "$d/panes-$old" ]; then cat "$d/panes-$old"; else cat "$d/panes"; fi ;;
+  list-sessions) cat "$d/sessions" ;;
 esac
 exit 0
-`, f.log, failCases.String(), filepath.Join(dir, "panes"), filepath.Join(dir, "sessions"))
+`, f.log, failCases.String(), dir)
 	bin := filepath.Join(dir, "tmux")
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
@@ -56,6 +66,15 @@ exit 0
 	TmuxBin = bin
 	t.Cleanup(func() { TmuxBin = orig })
 	return f
+}
+
+// setSessionPanes sets the list-panes output of the session that starts
+// with the name session.
+func (f *fakeTmux) setSessionPanes(t *testing.T, session, panes string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(f.dir, "panes-"+session), []byte(panes), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // lines returns the log, one tmux call or "hup" per line.
@@ -404,28 +423,68 @@ func TestKillServer_HangsUpEachPaneBeforeTheKill_3585(t *testing.T) {
 	f := newFakeTmux(t, "", "repo@a\nrepo@b\n")
 	a := startPaneProcess(t, f.log, true)
 	b := startPaneProcess(t, f.log, true)
-	if err := os.WriteFile(filepath.Join(f.dir, "panes"), []byte(fmt.Sprintf("%d @1 0\n%d @2 0\n", a, b)), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	f.setSessionPanes(t, "repo@a", fmt.Sprintf("%d @1 0\n", a))
+	f.setSessionPanes(t, "repo@b", fmt.Sprintf("%d @2 0\n", b))
 
 	if err := KillServer(); err != nil {
 		t.Fatalf("KillServer: %v", err)
 	}
 
 	lines := f.lines(t)
-	var renames, hups []int
+	var renames, lists, hups []int
 	for i, l := range lines {
 		switch {
 		case strings.HasPrefix(l, "rename-session"):
 			renames = append(renames, i)
+		case strings.HasPrefix(l, "list-panes -s -t =prism-closing-"):
+			lists = append(lists, i)
 		case l == "hup":
 			hups = append(hups, i)
 		}
 	}
-	list, kill := index(lines, "list-panes -a"), index(lines, "kill-server")
+	kill := index(lines, "kill-server")
 	remainOff := index(lines, "set-option -w -t @2 remain-on-exit off")
-	if len(renames) != 2 || len(hups) != 2 || list < 0 || remainOff < 0 || kill < 0 ||
-		renames[1] > list || list > remainOff || remainOff > hups[0] || hups[1] > kill {
-		t.Fatalf("want 2 renames, list-panes -a, set-option remain-on-exit off, 2 hups, kill-server in this order; log:\n%s", strings.Join(lines, "\n"))
+	if len(renames) != 2 || len(lists) != 2 || len(hups) != 2 || remainOff < 0 || kill < 0 ||
+		renames[1] > lists[0] || lists[1] > remainOff || remainOff > hups[0] || hups[1] > kill {
+		t.Fatalf("want 2 renames, 2 list-panes of the closing names, set-option remain-on-exit off, 2 hups, kill-server in this order; log:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+// TestKillServer_NoSignalToASessionThatKeepsItsName_3585: a session whose
+// rename fails gets no SIGHUP. It would close by itself under its real name
+// while the server still answers, and the session-closed hook would end its
+// rows (#3297). It stops at kill-server.
+func TestKillServer_NoSignalToASessionThatKeepsItsName_3585(t *testing.T) {
+	setPaneStopTimeout(t, 5*time.Second)
+	var signalled []int
+	orig := signalPaneProcess
+	signalPaneProcess = func(pid int, sig syscall.Signal) error {
+		signalled = append(signalled, pid)
+		return syscall.Kill(pid, sig)
+	}
+	t.Cleanup(func() { signalPaneProcess = orig })
+
+	f := newFakeTmux(t, "", "repo@a\nrepo@b\n")
+	a := startPaneProcess(t, f.log, true)
+	b := startPaneProcess(t, f.log, true)
+	f.setSessionPanes(t, "repo@a", fmt.Sprintf("%d @1 0\n", a))
+	f.setSessionPanes(t, "repo@b", fmt.Sprintf("%d @2 0\n", b))
+	// A list of all the panes of the server, as `list-panes -a` gives.
+	all := fmt.Sprintf("%d @1 0\n%d @2 0\n", a, b)
+	if err := os.WriteFile(filepath.Join(f.dir, "panes"), []byte(all), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.dir, "rename-fails-repo@b"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := KillServer(); err != nil {
+		t.Fatalf("KillServer: %v", err)
+	}
+	if !slices.Equal(signalled, []int{a}) {
+		t.Errorf("signalled %v, want only the pane of the renamed session [%d] (not %d)", signalled, a, b)
+	}
+	if index(f.lines(t), "kill-server") < 0 {
+		t.Errorf("no kill-server; log:\n%s", strings.Join(f.lines(t), "\n"))
 	}
 }
