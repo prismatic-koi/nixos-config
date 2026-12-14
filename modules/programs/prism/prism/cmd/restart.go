@@ -58,8 +58,10 @@ func init() {
 }
 
 func runRestart(_ *cobra.Command, _ []string) error {
-	// 1. Kill tmux server
-	_, _ = tmux.Run("kill-server")
+	// 1. Kill tmux server. KillServer lets each pane process exit first, so
+	// pi does not record the kill as a terminal_lost crash that the
+	// restored session then reports (#3585).
+	_ = tmux.KillServer()
 
 	// Wait for the server to actually die before restoring. kill-server is
 	// asynchronous, so we poll until tmux info fails rather than sleeping

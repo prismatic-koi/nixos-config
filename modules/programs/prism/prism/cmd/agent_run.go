@@ -28,9 +28,12 @@ package cmd
 // in sync with the actual tmux pane size.
 //
 // Signal forwarding: SIGTERM, SIGINT, and SIGHUP received by agent-run are
-// forwarded to the child process group. When the tmux pane's controlling
-// terminal is closed, the kernel sends SIGHUP to agent-run, which forwards
-// it to bwrap and its children.
+// forwarded to the child process group. A prism stop sends SIGHUP to
+// agent-run before it closes the pane (tmux.KillSession), and the close of
+// the terminal sends SIGHUP too. On the bwrap path, the first of these
+// signals goes to the processes in the group other than bwrap (SpareChild
+// in supervise.go), so that pi can end its shutdown before bwrap ends the
+// sandbox.
 //
 // On non-Linux platforms the bwrap path fails immediately with a clear error
 // because bubblewrap is Linux-only. The sandbox-exec path requires macOS;
@@ -570,6 +573,7 @@ func runAgentRunBwrapHandler(ctx context.Context, opts container.AgentRunOpts) e
 	waitErr := SuperviseChild(bwrapCmd, int(os.Stdin.Fd()), SuperviseOpts{
 		ForwardWinch: true,
 		OnWinch:      nil,
+		SpareChild:   true,
 	})
 	<-teeDone
 
