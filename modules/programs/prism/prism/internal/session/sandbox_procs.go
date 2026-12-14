@@ -28,8 +28,9 @@ import (
 const SandboxProcessStopTimeout = 10 * time.Second
 
 // sandboxProcessTermGrace is the time from the first SIGTERM to the first
-// SIGKILL. The tmux kill sends SIGHUP to the agent just before the stop,
-// so the agent can still finish its exit.
+// SIGKILL. tmux.KillSession sends SIGHUP to the agent and waits for it to
+// exit before it kills the session, at most tmux.PaneStopTimeout. An agent
+// that still runs at the stop can then still finish its exit.
 const sandboxProcessTermGrace = 2 * time.Second
 
 const sandboxProcessPoll = 25 * time.Millisecond

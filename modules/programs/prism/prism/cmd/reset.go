@@ -10,8 +10,9 @@ package cmd
 //     touches its tmux session, its row, its port, its resume pointer, its
 //     transcript, or its instance directories, because the sidecar can
 //     still use them.
-//  2. Kill the tmux server (equivalent to `tmux kill-server`). If a session
-//     is kept, kill every other tmux session instead. Then end the
+//  2. Kill the tmux server (tmux.KillServer: `tmux kill-server` after each
+//     pane process got SIGHUP and exited, #3585). If a session is kept,
+//     kill every other tmux session instead. Then end the
 //     processes in the sandbox of each session that reset ends. A session
 //     where such a process still runs keeps its row and its resume
 //     pointer (#3375).
@@ -252,10 +253,11 @@ type piResumePointer struct {
 // runReset takes the snapshot after the sidecar stops and before the tmux
 // kill. The global session-closed hook clears instance_id of the row of a
 // session that closes outside prism. The kills of reset do not let the hook
-// act (kill-server: the hook cannot query tmux; tmux.KillSession: the hook
-// gets a name with no row), but a close outside prism can occur at the
-// same time. A snapshot after the kill can then miss the instance ID, and
-// the instance directories of that session stay on disk (#2960).
+// act (tmux.KillServer and tmux.KillSession: the hook gets a name with no
+// row; kill-server: the hook cannot query tmux), but a close outside prism
+// can occur at the same time. A snapshot after the kill can then miss the
+// instance ID, and the instance directories of that session stay on disk
+// (#2960).
 //
 // The rows named in keep are left out, so that the later steps do not
 // remove their transcript or their instance directories.
@@ -467,7 +469,8 @@ func resetStopSandboxProcs(kept []string) []string {
 	return sandboxKept
 }
 
-// resetKillTmux kills the tmux server. When kept names a session, the
+// resetKillTmux kills the tmux server with tmux.KillServer, which lets each
+// pane process exit before the kill (#3585). When kept names a session, the
 // server stays, and every tmux session that kept does not name is killed.
 // Each kill is tmux.KillSession, which uses the exact-match target
 // "=<name>": a plain target can also match a session by name prefix, and
@@ -475,7 +478,7 @@ func resetStopSandboxProcs(kept []string) []string {
 func resetKillTmux(kept []string) {
 	if len(kept) == 0 {
 		fmt.Println("Killing tmux server...")
-		if _, err := tmux.Run("kill-server"); err != nil {
+		if err := tmux.KillServer(); err != nil {
 			// No server running is not an error — continue.
 			proglog.Warnf("[prism reset] tmux kill-server: %v (continuing)\n", err)
 		} else {
