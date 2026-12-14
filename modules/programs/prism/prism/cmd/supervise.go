@@ -15,7 +15,8 @@ package cmd
 //
 // This helper unifies the two paths behind one entry point with a small
 // options struct that captures the per-mode-specific knobs (bwrap forwards
-// SIGWINCH; sandbox-exec does not).
+// SIGWINCH and spares the child on the first stop signal; sandbox-exec
+// does neither).
 //
 // Note on platform: tcsetpgrpForeground/tcsetpgrpRestore use TIOCGPGRP/
 // TIOCSPGRP via syscall.SYS_IOCTL, which is identical on Linux and Darwin.
@@ -28,6 +29,10 @@ import (
 	"os/exec"
 	"os/signal"
 	"syscall"
+	"time"
+
+	"github.com/prismatic-koi/prism/internal/session"
+	"github.com/prismatic-koi/prism/internal/tmux"
 )
 
 // SuperviseOpts carries the per-call inputs that SuperviseChild consumes.
@@ -59,6 +64,21 @@ type SuperviseOpts struct {
 	// never receives SIGWINCH and cannot invoke the callback).
 	OnWinch func()
 
+	// SpareChild sends the first stop signal (SIGTERM, SIGINT, or SIGHUP)
+	// to each other process of the process group of the child, and not to
+	// the child. The bwrap path sets it. There the child is bwrap, which
+	// ends on these signals. Its --die-with-parent then sends SIGKILL to
+	// each process in the sandbox before pi can run its signal shutdown
+	// and emit session_shutdown (#3585). A second stop signal, or the end
+	// of the stop grace, goes to the whole group. When the group has no
+	// other process, the first stop signal goes to the whole group too.
+	SpareChild bool
+
+	// stopGrace is the stop grace of SpareChild. Zero means
+	// tmux.PaneStopTimeout, the time that a prism stop gives the pane
+	// process before it closes the pane.
+	stopGrace time.Duration
+
 	// onSubscribed, when non-nil, is called once signal.Notify is active.
 	onSubscribed func()
 }
@@ -75,8 +95,9 @@ type SuperviseOpts struct {
 //
 //  2. Subscribe SIGTERM/SIGINT/SIGHUP (and SIGWINCH when opts.ForwardWinch
 //     is true) and forward each to the child's pgid for as long as the
-//     child is alive. The forwarding goroutine exits when stopCh is closed
-//     by the deferred cleanup below.
+//     child is alive (see opts.SpareChild for the first stop signal). The
+//     forwarding goroutine exits when stopCh is closed by the deferred
+//     cleanup below.
 //
 //  3. Block on cmd.Wait() and capture its error. After Wait returns, the
 //     supervisor closes stopCh, restores the original foreground pgid via
@@ -110,8 +131,9 @@ func SuperviseChild(cmd *exec.Cmd, stdinFd int, opts SuperviseOpts) error {
 
 // superviseForwardSignals subscribes the SIGTERM/SIGINT/SIGHUP set (plus
 // SIGWINCH when opts.ForwardWinch is true) and forwards each received
-// signal to the child's process group via syscall.Kill(-pid, sig). It exits
-// when stopCh is closed.
+// signal to the child's process group via syscall.Kill(-pid, sig), except
+// the first stop signal when opts.SpareChild is true. It exits when stopCh
+// is closed.
 func superviseForwardSignals(proc *os.Process, stopCh <-chan struct{}, opts SuperviseOpts) {
 	sigCh := make(chan os.Signal, 4)
 	signals := []os.Signal{syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP}
@@ -124,10 +146,23 @@ func superviseForwardSignals(proc *os.Process, stopCh <-chan struct{}, opts Supe
 		opts.onSubscribed()
 	}
 
+	spared := false
+	var grace *time.Timer
+	var graceC <-chan time.Time
+	var graceSig syscall.Signal
+	defer func() {
+		if grace != nil {
+			grace.Stop()
+		}
+	}()
+
 	for {
 		select {
 		case <-stopCh:
 			return
+		case <-graceC:
+			graceC = nil
+			_ = syscall.Kill(-proc.Pid, graceSig)
 		case sig := <-sigCh:
 			if proc == nil {
 				continue
@@ -139,7 +174,44 @@ func superviseForwardSignals(proc *os.Process, stopCh <-chan struct{}, opts Supe
 				_ = syscall.Kill(-proc.Pid, syscall.SIGWINCH)
 				continue
 			}
-			_ = syscall.Kill(-proc.Pid, sig.(syscall.Signal))
+			stop := sig.(syscall.Signal)
+			if opts.SpareChild && !spared {
+				spared = true
+				if signalGroupExceptLeader(proc.Pid, stop) {
+					graceSig = stop
+					grace = time.NewTimer(stopGraceOf(opts))
+					graceC = grace.C
+					continue
+				}
+			}
+			_ = syscall.Kill(-proc.Pid, stop)
 		}
 	}
+}
+
+func stopGraceOf(opts SuperviseOpts) time.Duration {
+	if opts.stopGrace > 0 {
+		return opts.stopGrace
+	}
+	return tmux.PaneStopTimeout
+}
+
+// processGroupMembers lists a process group. Tests replace it.
+var processGroupMembers = session.ProcessGroupMembers
+
+// signalGroupExceptLeader sends sig to each process of the process group
+// pgid except the group leader pgid. It reports whether it signalled a
+// process.
+func signalGroupExceptLeader(pgid int, sig syscall.Signal) bool {
+	pids, err := processGroupMembers(pgid)
+	if err != nil {
+		return false
+	}
+	sent := false
+	for _, pid := range pids {
+		if pid != pgid && pid > 1 && syscall.Kill(pid, sig) == nil {
+			sent = true
+		}
+	}
+	return sent
 }

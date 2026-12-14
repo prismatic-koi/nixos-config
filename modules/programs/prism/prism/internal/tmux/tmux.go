@@ -400,26 +400,73 @@ const ClosingSessionPrefix = "prism-closing-"
 
 // KillSession kills the tmux session with exactly the name name.
 //
-// It renames the session to a ClosingSessionPrefix name first, and then
-// kills it. The global session-closed hook (`prism event tmux-session-end`)
-// thus gets a name that has no agent_status row, and writes nothing. Each
-// prism path that kills a session ends the rows of that session itself, or
-// starts a new session with the same name. If the hook acted on the real
-// name, it could end the row of the new session, purge a bus message that
-// the path writes after the kill, or clear an instance ID that a later read
-// needs (#3297). The hook acts only for a session that closes outside
-// prism.
+// It renames the session to a ClosingSessionPrefix name first. The global
+// session-closed hook (`prism event tmux-session-end`) thus gets a name
+// that has no agent_status row, and writes nothing. Each prism path that kills a session ends the rows of that session
+// itself, or starts a new session with the same name. If the hook acted on
+// the real name, it could end the row of the new session, purge a bus
+// message that the path writes after the kill, or clear an instance ID that
+// a later read needs (#3297). The hook acts only for a session that closes
+// outside prism.
 //
-// If the rename fails, it kills the session under its own name. If the
-// kill fails after the rename, it gives the session its own name again.
+// Then it sets remain-on-exit off, sends SIGHUP to each pane process, and
+// waits for these processes to exit, at most PaneStopTimeout (hangUpPanes,
+// #3585). The session closes by itself when its last pane process exits.
+// Then it kills the session, if the session still exists. tmux runs no
+// pane-died hook for the panes.
+//
+// If the rename fails, it kills the session under its own name, with no
+// SIGHUP first: the session can close by itself, and the session-closed
+// hook would then get the real name. If the kill fails after the rename
+// and the session still exists, it gives the session its own name again.
 func KillSession(name string) error {
 	closing := ClosingSessionPrefix + rand.Text()
 	if _, err := run("rename-session", "-t", "="+name, closing); err != nil {
 		_, killErr := run("kill-session", "-t", "="+name)
 		return killErr
 	}
+	hangUpPanes(paneStopTimeout, closing)
 	if _, err := run("kill-session", "-t", "="+closing); err != nil {
+		if _, hasErr := run("has-session", "-t", "="+closing); hasErr != nil {
+			return nil
+		}
 		_, _ = run("rename-session", "-t", "="+closing, name)
+		return err
+	}
+	return nil
+}
+
+// KillServer kills the tmux server. Before the kill, it gives each session a
+// ClosingSessionPrefix name, and stops the pane processes of each session
+// that it renamed, as KillSession does. The waits of all the panes run at
+// the same time, so the kill waits PaneStopTimeout at most. When the last
+// session closes by itself, the server exits by itself, and KillServer
+// reports success.
+//
+// A session that it cannot rename, or that starts after its list, gets no
+// SIGHUP, and stops at kill-server. It must not close by itself under its
+// real name while the server still answers: the session-closed hook would
+// then end its rows, and `prism restart` would not restore it (#3297).
+func KillServer() error {
+	out, err := run("list-sessions", "-F", "#{session_name}")
+	if err != nil {
+		_, killErr := run("kill-server")
+		return killErr
+	}
+	var renamed []string
+	for _, name := range strings.Split(out, "\n") {
+		if name = strings.TrimSpace(name); name != "" {
+			closing := ClosingSessionPrefix + rand.Text()
+			if _, err := run("rename-session", "-t", "="+name, closing); err == nil {
+				renamed = append(renamed, closing)
+			}
+		}
+	}
+	hangUpPanes(paneStopTimeout, renamed...)
+	if _, err := run("kill-server"); err != nil {
+		if _, infoErr := run("info"); infoErr != nil {
+			return nil
+		}
 		return err
 	}
 	return nil

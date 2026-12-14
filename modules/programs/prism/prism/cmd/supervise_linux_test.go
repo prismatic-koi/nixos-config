@@ -79,6 +79,12 @@ func runSuperviseHelper() int {
 		return runSuperviseSignalChild()
 	case "foreground":
 		return runSuperviseForegroundHelper()
+	case "spare":
+		return runSpareChildHelper()
+	case "spare-outer":
+		return runSpareChildOuter()
+	case "spare-inner":
+		return runSpareChildInner()
 	default:
 		return runSuperviseSignalHelper()
 	}
