@@ -21,10 +21,12 @@ jobs:
         run: |
           git config user.name "${{ github.actor }}"
           git config user.email "${{ github.actor }}@users.noreply.github.com"
-          if nix flake update --commit-lock-file; then
-            echo "updated=true" >> $GITHUB_OUTPUT
+          head_before="$(git rev-parse HEAD)"
+          if nix flake update --commit-lock-file \
+            && [ "$(git rev-parse HEAD)" != "$head_before" ]; then
+            echo "updated=true" >> "$GITHUB_OUTPUT"
           else
-            echo "updated=false" >> $GITHUB_OUTPUT
+            echo "updated=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Upload updated flake
         if: steps.update.outputs.updated == 'true'
@@ -76,26 +78,104 @@ jobs:
           extra_nix_config: |-
             accept-flake-config = true
           nix_path: nixpkgs=channel:nixos-unstable
+      - name: Download updated flake
+        uses: actions/download-artifact@v8
+        with:
+          name: updated-flake
+          path: updated
+      - name: Compare toplevel paths for ${{ matrix.name }}
+        id: compare
+        run: |
+          attr='.#${{ matrix.target }}.config.system.build.toplevel.outPath'
+          before="$(nix eval --raw "$attr")"
+          after="$(nix eval --raw "$attr" --reference-lock-file updated/flake.lock)"
+          echo "before: $before"
+          echo "after:  $after"
+          mkdir -p report
+          if [ "$before" = "$after" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "false" > report/changed-${{ matrix.name }}.txt
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "true" > report/changed-${{ matrix.name }}.txt
+          fi
       - uses: cachix/cachix-action@v18
+        if: steps.compare.outputs.changed == 'true'
         with:
           authToken: ${{ secrets.CACHIX_TOKEN }}
           extraPullNames: nix-community
           name: lucidph3nx-nixos-config
       - name: Build config for ${{ matrix.name }} (before update)
+        if: steps.compare.outputs.changed == 'true'
         run: nix build --out-link result-before '.#${{ matrix.target }}.config.system.build.toplevel'
-      - name: Download updated flake
-        uses: actions/download-artifact@v8
-        with:
-          name: updated-flake
       - name: Build config for ${{ matrix.name }} (after update)
-        run: nix build --out-link result-after '.#${{ matrix.target }}.config.system.build.toplevel'
-      - name: Diff closures
-        run: nix store diff-closures ./result-before ./result-after 2>&1 | sed 's/\x1b\[[0-9;]*m//g' > diff-${{ matrix.name }}.txt || true
-      - name: Upload diff
+        if: steps.compare.outputs.changed == 'true'
+        run: |
+          nix build --out-link result-after --reference-lock-file updated/flake.lock \
+            '.#${{ matrix.target }}.config.system.build.toplevel'
+      # This step only formats PR-body data. It must never fail the run.
+      - name: Write report section for ${{ matrix.name }}
+        if: steps.compare.outputs.changed == 'true'
+        continue-on-error: true
+        run: |
+          set +e
+          name='${{ matrix.name }}'
+          out="report/section-${name}.md"
+          mib() { awk -v b="$1" 'BEGIN { printf "%.1f MiB", b / 1048576 }'; }
+          size_of() { nix path-info -S "$1" 2>/dev/null | awk '{print $2}'; }
+          {
+            echo "## ${name}: changed"
+            echo ''
+            sb="$(size_of ./result-before)"
+            sa="$(size_of ./result-after)"
+            if [ -n "$sb" ] && [ -n "$sa" ]; then
+              d=$((sa - sb))
+              sign='+'
+              [ "$d" -lt 0 ] && sign='-' && d=$((-d))
+              echo "Closure size: $(mib "$sb") before, $(mib "$sa") after, ${sign}$(mib "$d") difference."
+            else
+              echo 'Closure size: not available.'
+            fi
+            echo ''
+            echo '<details><summary>Closure diff</summary>'
+            echo ''
+            echo '```'
+            nix store diff-closures ./result-before ./result-after 2>&1 | sed 's/\x1b\[[0-9;]*m//g'
+            echo '```'
+            echo ''
+            echo '</details>'
+            echo ''
+            nix path-info -r ./result-before | sort -u > paths-before.txt
+            nix path-info -r ./result-after | sort -u > paths-after.txt
+            names() { sed -E 's|^/nix/store/[a-z0-9]+-||' | sort -u; }
+            comm -23 paths-before.txt paths-after.txt | names > names-before.txt
+            comm -13 paths-before.txt paths-after.txt | names > names-after.txt
+            comm -12 names-before.txt names-after.txt > same-version.txt
+            total="$(wc -l < same-version.txt | tr -d ' ')"
+            echo "<details><summary>Same name and version, different store path (${total})</summary>"
+            echo ''
+            echo '```'
+            head -n 50 same-version.txt
+            if [ "$total" -gt 50 ]; then
+              echo "... and $((total - 50)) more not shown"
+            fi
+            echo '```'
+            echo ''
+            echo '</details>'
+            echo ''
+          } > "$out"
+          exit 0
+      - name: Write unchanged section for ${{ matrix.name }}
+        if: steps.compare.outputs.changed == 'false'
+        run: |
+          printf '## %s: unchanged\n\n' '${{ matrix.name }}' > report/section-${{ matrix.name }}.md
+      - name: Upload report
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: diff-${{ matrix.name }}
-          path: diff-${{ matrix.name }}.txt
+          name: report-${{ matrix.name }}
+          path: report/
+          if-no-files-found: ignore
 
   create-pr:
     needs: [update-flakes, build-configs]
@@ -107,13 +187,26 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: updated-flake
-      - name: Download diffs
+      - name: Download reports
         uses: actions/download-artifact@v8
         with:
-          pattern: diff-*
+          pattern: report-*
           merge-multiple: true
+          path: report
+      - name: Decide whether to open a PR
+        id: decide
+        run: |
+          if grep -qx true report/changed-*.txt; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No host toplevel path changed. Skip the PR."
+          fi
+      # This step only formats PR-body data. It must never fail the run.
       - name: Build PR body
         id: pr-body
+        if: steps.decide.outputs.changed == 'true'
+        continue-on-error: true
         run: |
           delim="$(openssl rand -hex 16)"
           {
@@ -122,25 +215,20 @@ jobs:
             echo ''
             echo "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             echo ''
-            for f in diff-*.txt; do
-              host="${f#diff-}"
-              host="${host%.txt}"
-              echo "## Closure diff: ${host}"
-              echo ''
-              echo '```'
-              cat "$f"
-              echo '```'
-              echo ''
+            for f in report/section-*.md; do
+              cat "$f" || true
             done
             echo "${delim}"
-          } >> "$GITHUB_OUTPUT"
+          } >> "$GITHUB_OUTPUT" || true
       - name: Create GitHub App token
+        if: steps.decide.outputs.changed == 'true'
         id: app-token
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ secrets.BOT_APP_CLIENT_ID }}
           private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
       - name: Create Pull Request
+        if: steps.decide.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ steps.app-token.outputs.token }}
