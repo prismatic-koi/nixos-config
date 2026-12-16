@@ -9,6 +9,23 @@ Load alongside the `atlassian` skill when actually creating or editing the
 ticket - this skill covers what to write; the `atlassian` skill covers how
 to invoke the API.
 
+## Before you draft
+
+Before you write or edit a CR, ask the user two questions:
+
+1. Does this change need a soak period (a wait in staging before production)?
+2. If yes, how long is the soak period?
+
+Stop. Wait for the answer. Do not draft the ticket until the user answers.
+
+Never infer, assume, or default a soak duration. This includes a value that
+seems reasonable and a value from an earlier CR. The soak period comes only
+from the user's answer.
+
+If the user says no soak is needed, write no soak or waiting-period wording
+in any field. This covers the description, Pre-change testing,
+Implementation steps, and Approval conditions.
+
 ## Audience model
 
 The primary reader of a CR in the CH project is an executive approver who
@@ -61,8 +78,10 @@ A CR description must have these sections in roughly this order:
 
 2. **Why it's safe** - a bulleted list of the safety properties. Typical
    bullets include: scope is narrow (name it), other protections remain
-   in place, the change has been rehearsed or soaked elsewhere, rollback
-   is fast, the application/data is not touched.
+   in place, the change has been rehearsed elsewhere, rollback
+   is fast, the application/data is not touched. Name a soak period only
+   if the user gave one (see "Before you draft"). Otherwise write no soak
+   wording.
 
 3. **What's being changed** - numbered steps, in plain English. This is
    the description-level summary of the mechanism; the precise CLI lives
@@ -167,9 +186,10 @@ returns the system to the current state, not to some untested third state.
 ### Pre-change testing (`customfield_11138`)
 
 Rich text (markdown). Describe where and how the change has been rehearsed. If the
-change has been soaked in staging, name the period and cite CloudWatch
-or equivalent telemetry as evidence the change has been exercised, not
-just deployed. If the change has not been rehearsed, say so plainly and
+user said a soak is required, use the period from the user's answer. Cite
+CloudWatch or equivalent telemetry as evidence the change has been
+exercised, not just deployed. If the user said no soak is needed, write
+no soak wording. If the change has not been rehearsed, say so plainly and
 justify why a CR is still appropriate.
 
 ### Post-change validation (`customfield_11139`)
