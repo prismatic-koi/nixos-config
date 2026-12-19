@@ -137,17 +137,26 @@ rec {
       # REMOVAL CONDITION: nixpkgs qtwebengine is based on Chromium 142 or
       # later, or nixpkgs carries this patch. Then delete this override and
       # the patch file.
+      # `overrideScope` drops `.override`, and python-packages.nix calls
+      # `pkgs.qt6.override { python3 = ...; }`. The wrapper re-adds `.override`
+      # and patches the set that it returns, so python packages such as
+      # pyqt6-webengine get the patched qtwebengine too.
       qt6 =
-        if final.stdenv.hostPlatform.isLinux then
-          prev.qt6.overrideScope (
-            _qfinal: qprev: {
-              qtwebengine = qprev.qtwebengine.overrideAttrs (oldAttrs: {
-                patches = (oldAttrs.patches or [ ]) ++ [ ./patches/qtwebengine-system-icu-emoji.patch ];
-              });
-            }
-          )
-        else
-          prev.qt6;
+        let
+          patchQt6 =
+            qt6Set:
+            (qt6Set.overrideScope (
+              _qfinal: qprev: {
+                qtwebengine = qprev.qtwebengine.overrideAttrs (oldAttrs: {
+                  patches = (oldAttrs.patches or [ ]) ++ [ ./patches/qtwebengine-system-icu-emoji.patch ];
+                });
+              }
+            ))
+            // {
+              override = args: patchQt6 (qt6Set.override args);
+            };
+        in
+        if final.stdenv.hostPlatform.isLinux then patchQt6 prev.qt6 else prev.qt6;
 
       _macronTypePkg =
         if final.stdenv.hostPlatform.isDarwin then final.callPackage ../pkgs/macron-type.nix { } else null;
