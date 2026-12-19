@@ -125,6 +125,30 @@ rec {
         else
           prev.hyprland;
 
+      # qtwebengine: backport Chromium 53f6e70ecd590b8e44ae878910429cf7626a7085
+      # ("[icu] Use ICU for Emoji properties if USING_SYSTEM_ICU", Chromium
+      # bug 421834885, fixed in M142). Cause: nixpkgs builds qtwebengine 6.140
+      # (Chromium 140) with QT_FEATURE_webengine_system_icu=ON, which defines
+      # USING_SYSTEM_ICU. Blink then uses its built-in Emoji 11.0 table, which
+      # lacks U+26A7, so the transgender flag ZWJ sequence splits into several
+      # glyphs. The patch makes Blink use the system ICU instead.
+      # Linux only; Darwin returns the package unchanged.
+      #
+      # REMOVAL CONDITION: nixpkgs qtwebengine is based on Chromium 142 or
+      # later, or nixpkgs carries this patch. Then delete this override and
+      # the patch file.
+      qt6 =
+        if final.stdenv.hostPlatform.isLinux then
+          prev.qt6.overrideScope (
+            _qfinal: qprev: {
+              qtwebengine = qprev.qtwebengine.overrideAttrs (oldAttrs: {
+                patches = (oldAttrs.patches or [ ]) ++ [ ./patches/qtwebengine-system-icu-emoji.patch ];
+              });
+            }
+          )
+        else
+          prev.qt6;
+
       _macronTypePkg =
         if final.stdenv.hostPlatform.isDarwin then final.callPackage ../pkgs/macron-type.nix { } else null;
       macron-type = if final.stdenv.hostPlatform.isDarwin then final._macronTypePkg.server else null;
