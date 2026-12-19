@@ -15,10 +15,12 @@
       defaultFonts = {
         serif = [
           "Noto Sans"
+          "Noto Color Emoji"
           "JetBrainsMono Nerd Font"
         ];
         sansSerif = [
           "Noto Sans"
+          "Noto Color Emoji"
           "JetBrainsMono Nerd Font"
         ];
         monospace = [ "JetBrainsMono Nerd Font" ];
