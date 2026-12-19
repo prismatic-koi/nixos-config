@@ -37,16 +37,19 @@ let
 in
 {
   config = lib.mkIf config.nx.programs.qutebrowser.enable {
-    # nixpkgs marks qutebrowser insecure because QtWebEngine accepts the
-    # compromised eMudhra intermediates. The distrust entries below are the
-    # mitigation.
+    # nixpkgs removed the insecure flag from qutebrowser in
+    # NixOS/nixpkgs#588364. The reason given was that qtwebengine 6.140 fixes
+    # the eMudhra problem. This is not true. On 2026-12-19, qutebrowser 3.7.0
+    # (QtWebEngine 6.140) ran the check at
+    # https://emudhra.we-have-a-problem.com/#check with an empty HOME, so
+    # without these distrust entries. It accepted all 14 hosts. The distrust
+    # entries below are still the only mitigation.
     # - https://github.com/NixOS/nixpkgs/pull/584791
     # - https://github.com/NixOS/nixpkgs/issues/576544
+    # - https://github.com/NixOS/nixpkgs/pull/588364
     # - https://github.com/qutebrowser/qutebrowser/issues/9032
-    # Remove this permit and this module when nixpkgs fixes qtwebengine or
-    # removes the insecure flag from qutebrowser.
-    nixpkgs.config.permittedInsecurePackages = [ "qutebrowser-3.7.0" ];
-
+    # Remove this module when qutebrowser, started with an empty HOME, shows
+    # every host at https://emudhra.we-have-a-problem.com/#check as rejected.
     home-manager.users.${config.nx.username} =
       { lib, ... }:
       {
