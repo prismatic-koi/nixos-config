@@ -18,25 +18,6 @@ rec {
     {
       # bleeding edge
       pi-coding-agent = masterPkgs.pi-coding-agent;
-      # tailscale: 1.106.3 adds the hybrid ML-KEM-768 WireGuard handshake
-      # (issue #3534). nixos-unstable has 1.104.7.
-      # REMOVAL CONDITION: nixos-unstable has tailscale 1.106.3 or later.
-      # Then delete this line.
-      tailscale = masterPkgs.tailscale;
-      # openscad-unstable: the CTest suite fails because opencsg cannot load
-      # libGL after the move to Qt6. Bug: NixOS/nixpkgs#596414. Fix:
-      # NixOS/nixpkgs#595136 (opencsg: fix runtime loading of libGL).
-      # REMOVAL CONDITION: nixos-unstable contains nixpkgs commit 260b1b1
-      # (NixOS/nixpkgs#595136). Then delete this line.
-      openscad-unstable = masterPkgs.openscad-unstable;
-      # discord 1.0.171 does not start: "Cannot find module
-      # 'discord_desktop_core'". The new bootstrap loads local modules only
-      # if build_info.json sets disableUpdater and localModulesRoot.
-      # Bug: NixOS/nixpkgs#587050. Fix: NixOS/nixpkgs#596428 (discord: Fix
-      # updater patch to align with the new updater).
-      # REMOVAL CONDITION: nixos-unstable contains nixpkgs commit 7bdf9f8
-      # (NixOS/nixpkgs#596428). Then delete this line.
-      discord = masterPkgs.discord;
       # bitwarden-cli comes from nixos-unstable. The #1894 protection is the
       # activation hook in modules/programs/bitwarden.nix. To re-pin, uncomment
       # the nixpkgs-stable input in flake.nix and the stablePkgs binding above,
