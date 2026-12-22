@@ -139,7 +139,7 @@
           # provider can refuse that request on Opus 5.5 (#3112).
           securityFallbacks = [
             "anthropic/claude-opus-4-8"
-            "anthropic/claude-sonnet-5-5"
+            "anthropic/claude-sonnet-5-6"
           ];
 
           profiles = {
@@ -147,18 +147,18 @@
               {
                 coordinator = slot "coordinator" {
                   provider = "anthropic";
-                  model = "anthropic/claude-sonnet-5-5";
+                  model = "anthropic/claude-sonnet-5-6";
                   thinking = "low";
                 };
               }
               // reviewSlots {
                 provider = "anthropic";
-                model = "anthropic/claude-sonnet-5-5";
+                model = "anthropic/claude-sonnet-5-6";
                 thinking = "off";
               }
               // analyticalSlots {
                 provider = "anthropic";
-                model = "anthropic/claude-sonnet-5-5";
+                model = "anthropic/claude-sonnet-5-6";
                 thinking = "low";
               }
             );
@@ -167,18 +167,18 @@
               {
                 coordinator = slot "coordinator" {
                   provider = "anthropic";
-                  model = "anthropic/claude-opus-5-5";
+                  model = "anthropic/claude-opus-5-6";
                   thinking = "medium";
                 };
               }
               // reviewSlots {
                 provider = "anthropic";
-                model = "anthropic/claude-sonnet-5-5";
+                model = "anthropic/claude-sonnet-5-6";
                 thinking = "low";
               }
               // analyticalSlots {
                 provider = "anthropic";
-                model = "anthropic/claude-sonnet-5-5";
+                model = "anthropic/claude-sonnet-5-6";
                 thinking = "low";
               }
             );
@@ -187,26 +187,26 @@
               {
                 coordinator = slot "coordinator" {
                   provider = "anthropic";
-                  model = "anthropic/claude-opus-5-5";
+                  model = "anthropic/claude-opus-5-6";
                   thinking = "medium";
                 };
               }
               // reviewSlots {
                 provider = "anthropic";
-                model = "anthropic/claude-opus-5-5";
+                model = "anthropic/claude-opus-5-6";
                 thinking = "medium";
               }
               // {
                 review-security = slot "review-security" {
                   provider = "anthropic";
-                  model = "anthropic/claude-opus-5-5";
+                  model = "anthropic/claude-opus-5-6";
                   thinking = "medium";
                   fallbacks = securityFallbacks;
                 };
               }
               // analyticalSlots {
                 provider = "anthropic";
-                model = "anthropic/claude-opus-5-5";
+                model = "anthropic/claude-opus-5-6";
                 thinking = "low";
               }
             );
@@ -214,17 +214,17 @@
             max = profileFromSlots {
               _default = slot "worker" {
                 provider = "anthropic";
-                model = "anthropic/claude-opus-5-5";
+                model = "anthropic/claude-opus-5-6";
                 thinking = "xhigh";
               };
               coordinator = slot "coordinator" {
                 provider = "anthropic";
-                model = "anthropic/claude-opus-5-5";
+                model = "anthropic/claude-opus-5-6";
                 thinking = "xhigh";
               };
               review-security = slot "review-security" {
                 provider = "anthropic";
-                model = "anthropic/claude-opus-5-5";
+                model = "anthropic/claude-opus-5-6";
                 thinking = "xhigh";
                 fallbacks = securityFallbacks;
               };
@@ -253,7 +253,7 @@
             pr = {
               # prism quick pr invokes `pi --print` (anthropic-oauth route).
               # See modules/programs/prism/prism/internal/quick/pr.go (#2118).
-              model = "anthropic/claude-sonnet-5-5";
+              model = "anthropic/claude-sonnet-5-6";
             };
           };
 
